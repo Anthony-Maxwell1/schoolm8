@@ -212,11 +212,15 @@ async function fetchLMSClass(userId: string, classId: string, authToken?: string
         }
         const assignmentsData = await resAssignments.json();
         const announcementsData = await resAnnouncements.json();
-        const filteredAssignments = assignmentsData.assignments.filter(
-            (assignment: any) => assignment.courseId === classId,
+        const filteredAssignments = Object.fromEntries(
+            Object.entries(assignmentsData.assignments).filter(
+                ([key, assignment]: [string, any]) => assignment.courseId === classId,
+            ),
         );
-        const filteredAnnouncements = announcementsData.announcements.filter(
-            (announcement: any) => announcement.courseId === classId,
+        const filteredAnnouncements = Object.fromEntries(
+            Object.entries(announcementsData.announcements).filter(
+                ([key, announcement]: [string, any]) => announcement.courseId === classId,
+            ),
         );
         return {
             success: true,
@@ -230,12 +234,18 @@ async function fetchLMSClass(userId: string, classId: string, authToken?: string
     } else {
         const assignments = await getLMSAssignments(userId);
         const announcements = await getLMSAnnouncements(userId);
-        const filteredAssignments = assignments.filter(
-            (assignment: any) => assignment.courseId === classId,
+        const filteredAssignments = Object.fromEntries(
+            Object.entries(assignments).filter(
+                ([key, assignment]: [string, any]) => assignment.courseId === classId,
+            ),
         );
-        const filteredAnnouncements = announcements.filter(
-            (announcement: any) => announcement.courseId === classId,
+
+        const filteredAnnouncements = Object.fromEntries(
+            Object.entries(announcements).filter(
+                ([key, announcement]: [string, any]) => announcement.courseId === classId,
+            ),
         );
+
         return {
             success: true,
             message: "LMS class fetched successfully",
@@ -282,7 +292,17 @@ async function fetchLMSAnnouncements(userId: string, authToken?: string) {
     }
 }
 
-async function fetchLMSAssignments(userId: string, authToken?: string) {
+async function fetchLMSAssignments(
+    userId: string,
+    authToken?: string,
+    from?: string,
+    to?: string,
+    page = 1,
+    pageSize = 50,
+    sortBy: "dueDate" | "course" | "title" = "dueDate",
+    sortDirection: "asc" | "desc" = "asc",
+    includeOverdue = true,
+) {
     if (authToken) {
         // prefer api route
         const res = await fetch(`/api/lms/assignments`, {
@@ -302,16 +322,99 @@ async function fetchLMSAssignments(userId: string, authToken?: string) {
         return {
             success: true,
             message: "LMS assignments fetched successfully",
-            assignments: data.assignments,
+            ...filterAssignments(
+                data.assignments,
+                from,
+                to,
+                page,
+                pageSize,
+                sortBy,
+                sortDirection,
+                includeOverdue,
+            ),
             status: 200,
         };
     } else {
-        const assignments = await getLMSAssignments(userId);
+        const result = filterAssignments(
+            await getLMSAssignments(userId),
+            from,
+            to,
+            page,
+            pageSize,
+            sortBy,
+            sortDirection,
+            includeOverdue,
+        );
         return {
             success: true,
             message: "LMS assignments fetched successfully",
-            assignments,
+            ...result,
             status: 200,
+        };
+    }
+
+    function filterAssignments(
+        assignments: unknown,
+        from?: string,
+        to?: string,
+        page = 1,
+        pageSize = 50,
+        sortBy: "dueDate" | "course" | "title" = "dueDate",
+        sortDirection: "asc" | "desc" = "asc",
+        includeOverdue = true,
+    ) {
+        const entries = Array.isArray(assignments)
+            ? assignments
+            : assignments && typeof assignments === "object"
+              ? Object.entries(assignments).map(([id, value]) => ({
+                    ...(value as Record<string, unknown>),
+                    id,
+                }))
+              : [];
+        const now = Date.now();
+        const filtered = entries.filter((assignment) => {
+            if (!assignment || typeof assignment !== "object") return false;
+            const value = assignment as Record<string, unknown>;
+            const due = String(value.dueAt ?? value.dueDate ?? value.due ?? "");
+            const dueTime = due ? new Date(due).getTime() : Number.NaN;
+            const completed = ["submitted", "graded", "complete", "pending_review"].includes(
+                String(value.submissionState ?? ""),
+            );
+            if (completed) return false;
+            const overdue = Number.isFinite(dueTime) && dueTime < now;
+            if (overdue && includeOverdue) return true;
+            if (!due) return !from && !to;
+            return (!from || due >= from) && (!to || due <= `${to}T23:59:59.999Z`);
+        });
+        const getSortValue = (assignment: unknown) => {
+            const value = assignment as Record<string, unknown>;
+            if (sortBy === "course") {
+                return String(value.courseName ?? value.course ?? value.courseId ?? "");
+            }
+            if (sortBy === "title") return String(value.name ?? value.title ?? "");
+            const due = value.dueAt ?? value.dueDate ?? value.due;
+            return due ? new Date(String(due)).getTime() : Number.POSITIVE_INFINITY;
+        };
+        filtered.sort((left, right) => {
+            const a = getSortValue(left);
+            const b = getSortValue(right);
+            const comparison =
+                typeof a === "number" && typeof b === "number"
+                    ? a - b
+                    : String(a).localeCompare(String(b));
+            return sortDirection === "desc" ? -comparison : comparison;
+        });
+        const safePage = Math.max(1, Math.floor(page));
+        const safePageSize = Math.max(1, Math.min(Math.floor(pageSize), 200));
+        const start = (safePage - 1) * safePageSize;
+        return {
+            assignments: filtered.slice(start, start + safePageSize),
+            page: safePage,
+            pageSize: safePageSize,
+            total: filtered.length,
+            hasMore: start + safePageSize < filtered.length,
+            sortBy,
+            sortDirection,
         };
     }
 }
@@ -662,9 +765,39 @@ export const tools = (uid: string, authToken?: string) => {
             execute: async () => await fetchLMSAnnouncements(uid, authToken),
         }),
         fetchLMSAssignments: tool({
-            description: "Fetch LMS assignments for the user.",
-            inputSchema: z.object({}),
-            execute: async () => await fetchLMSAssignments(uid, authToken),
+            description:
+                "Fetch incomplete LMS assignments with optional date filters, paging, and sorting. Choose a sensible scope from the user's wording. Overdue work is important and is included by default, even when it falls outside an upcoming date range. If a request covers everything, continue through pages until the result is complete or explain the page boundary.",
+            inputSchema: z.object({
+                from: z.string().optional().describe("Inclusive ISO date YYYY-MM-DD."),
+                to: z.string().optional().describe("Inclusive ISO date YYYY-MM-DD."),
+                page: z.number().int().min(1).optional().default(1),
+                pageSize: z.number().int().min(1).max(200).optional().default(50),
+                sortBy: z
+                    .enum(["dueDate", "course", "title"])
+                    .optional()
+                    .default("dueDate")
+                    .describe("Sort by due date, course, or title."),
+                sortDirection: z.enum(["asc", "desc"]).optional().default("asc"),
+                includeOverdue: z
+                    .boolean()
+                    .optional()
+                    .default(true)
+                    .describe(
+                        "Include incomplete overdue assignments even outside the date range.",
+                    ),
+            }),
+            execute: async ({ from, to, page, pageSize, sortBy, sortDirection, includeOverdue }) =>
+                await fetchLMSAssignments(
+                    uid,
+                    authToken,
+                    from,
+                    to,
+                    page,
+                    pageSize,
+                    sortBy,
+                    sortDirection,
+                    includeOverdue,
+                ),
         }),
         fetchLMSClass: tool({
             description: "Fetch a specific LMS class announcements and assignments for the user.",
@@ -724,6 +857,7 @@ export const tools = (uid: string, authToken?: string) => {
         }),
         deleteQuickNote: tool({
             description: "Delete a quick note for the user.",
+            needsApproval: true,
             inputSchema: z.object({
                 noteId: z.string().describe("The ID of the note to delete."),
             }),

@@ -1,19 +1,23 @@
 "use client";
 
-import { Markdown } from "@/components/ai/Markdown";
+import { AIMessageParts } from "@/components/ai/MessageParts";
 import { DefaultChatTransport } from "ai";
 import { useChat } from "@ai-sdk/react";
 import { useAuth } from "@/context/authContext";
 import {
     Sparkles,
+    Brain,
     SlidersHorizontal,
     PanelRightClose,
     PanelRightOpen,
     Settings2,
+    Ghost,
 } from "lucide-react";
 import Link from "next/link";
-import { Button, Select, Text, Textarea } from "@/components/ui/components";
+import { useRouter } from "next/navigation";
+import { Button, Select, Textarea } from "@/components/ui/components";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { getClientErrorMessage, getResponseError } from "@/lib/client/errors";
 
 type Item = { id: string; name: string; context?: string; instructions?: string; system?: boolean };
 type ChatSummary = { id: string; title?: string };
@@ -26,6 +30,11 @@ function asItems(value: unknown): Item[] {
 
 export default function AiPage() {
     const { token, loading } = useAuth();
+    const router = useRouter();
+    const [temporary, setTemporary] = useState(false);
+    const [draftReady, setDraftReady] = useState(false);
+    const [commandIndex, setCommandIndex] = useState(0);
+    const [commandsHidden, setCommandsHidden] = useState(false);
     const headers = useMemo(() => ({ Authorization: `****** ?? ""}` }), [token]);
     const [chats, setChats] = useState<ChatSummary[]>([]);
     const [profiles, setProfiles] = useState<Item[]>([]);
@@ -34,19 +43,34 @@ export default function AiPage() {
     const [chatId, setChatId] = useState<string>();
     const [profileId, setProfileId] = useState("ai-choice");
     const [input, setInput] = useState("");
+    const [responseMode, setResponseMode] = useState<"details" | "summary" | "count">("details");
+    const [dateRange, setDateRange] = useState<"all" | "next-7-days" | "next-30-days">("all");
     const [railOpen, setRailOpen] = useState(true);
     const [loadingChat, setLoadingChat] = useState(false);
     const [workspaceError, setWorkspaceError] = useState<string>();
     const loadVersion = useRef(0);
     const bottom = useRef<HTMLDivElement>(null);
     const activeChat = useRef<string | undefined>(undefined);
-    const { messages, sendMessage, setMessages, status, error, stop, regenerate, clearError } =
-        useChat({
-            transport: new DefaultChatTransport({ api: "/api/ai/chat", headers }),
-            onFinish: () => {
-                void loadWorkspace().catch((error: Error) => setWorkspaceError(error.message));
-            },
-        });
+    const {
+        messages,
+        sendMessage,
+        setMessages,
+        status,
+        error,
+        stop,
+        regenerate,
+        clearError,
+        addToolApprovalResponse,
+    } = useChat({
+        transport: new DefaultChatTransport({ api: "/api/ai/chat", headers }),
+        onFinish: () => {
+            void loadWorkspace().catch((error: unknown) =>
+                setWorkspaceError(
+                    getClientErrorMessage(error, "Workspace data could not be loaded."),
+                ),
+            );
+        },
+    });
 
     const loadWorkspace = useCallback(async () => {
         const responses = await Promise.all([
@@ -58,7 +82,7 @@ export default function AiPage() {
         for (const response of responses) {
             if (!response.ok)
                 throw new Error(
-                    (await response.text()) || `Workspace request failed (${response.status})`,
+                    await getResponseError(response, "Workspace data could not be loaded."),
                 );
         }
         setWorkspaceError(undefined);
@@ -71,7 +95,12 @@ export default function AiPage() {
     useEffect(() => {
         if (!token) return;
         const timer = window.setTimeout(
-            () => void loadWorkspace().catch((error: Error) => setWorkspaceError(error.message)),
+            () =>
+                void loadWorkspace().catch((error: unknown) =>
+                    setWorkspaceError(
+                        getClientErrorMessage(error, "Workspace data could not be loaded."),
+                    ),
+                ),
             0,
         );
         return () => window.clearTimeout(timer);
@@ -84,9 +113,10 @@ export default function AiPage() {
         try {
             const response = await fetch(`/api/ai/chats?id=${encodeURIComponent(id)}`, { headers });
             if (!response.ok)
-                throw new Error((await response.text()) || "Could not load conversation");
+                throw new Error(await getResponseError(response, "Could not load conversation."));
             const data = await response.json();
             if (version !== loadVersion.current) return;
+            setTemporary(false);
             activeChat.current = id;
             setChatId(id);
             setMessages(data.chat?.messages ?? []);
@@ -94,15 +124,14 @@ export default function AiPage() {
             clearError();
         } catch (error) {
             if (version === loadVersion.current)
-                setWorkspaceError(
-                    error instanceof Error ? error.message : "Could not load conversation",
-                );
+                setWorkspaceError(getClientErrorMessage(error, "Could not load conversation."));
         } finally {
             if (version === loadVersion.current) setLoadingChat(false);
         }
     };
 
-    const newChat = () => {
+    const newChat = (isTemporary = false) => {
+        setTemporary(isTemporary);
         ++loadVersion.current;
         setLoadingChat(false);
         activeChat.current = undefined;
@@ -117,8 +146,14 @@ export default function AiPage() {
 
     const requestBody = (id: string) => ({
         chatId: id,
+        temporary,
         profileId: profileId === "ai-choice" ? undefined : profileId,
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        aiContext: {
+            page: window.location.pathname,
+            responseMode,
+            dateRange,
+        },
     });
 
     const send = () => {
@@ -160,6 +195,10 @@ export default function AiPage() {
         setInput(prompt);
     };
 
+    const answerQuestion = (_question: string, answer: string) => {
+        setInput(answer);
+    };
+
     useEffect(() => {
         if (new URLSearchParams(window.location.search).get("agentPrompt") === "1") {
             const timer = window.setTimeout(
@@ -173,17 +212,62 @@ export default function AiPage() {
         }
     }, []);
 
+    const draftKey = "schoolm8.ai.draft";
+    useEffect(() => {
+        const timer = window.setTimeout(() => {
+            try {
+                const draft = localStorage.getItem(draftKey);
+                if (draft && !new URLSearchParams(window.location.search).has("agentPrompt"))
+                    setInput(draft);
+            } catch {}
+            setDraftReady(true);
+        }, 0);
+        return () => window.clearTimeout(timer);
+    }, []);
+    useEffect(() => {
+        if (!draftReady || temporary) return;
+        try {
+            localStorage.setItem(draftKey, input);
+        } catch {}
+    }, [draftReady, input, temporary]);
+    const commandQuery = input.match(/(?:^|\s)\/([^\s]*)$/)?.[1];
+    const commands = [
+        ...skills.map((item) => ({
+            name: item.name,
+            kind: "Skill",
+            value: "/" + item.name.toLowerCase().replace(/\s+/g, "-") + " ",
+        })),
+        ...profiles.map((item) => ({ name: item.name, kind: "Profile", value: item.id })),
+        { name: "Manage skills", kind: "Page", value: "/ai/skills" },
+        { name: "Manage profiles", kind: "Page", value: "/ai/profiles" },
+    ]
+        .filter(
+            (item) =>
+                commandQuery !== undefined &&
+                item.name.toLowerCase().replace(/\s+/g, "-").includes(commandQuery.toLowerCase()),
+        )
+        .slice(0, 7);
+    const showCommands = !commandsHidden && commandQuery !== undefined && commands.length > 0;
+    const selectCommand = (command: (typeof commands)[number]) => {
+        if (command.kind === "Page") router.push(command.value);
+        else if (command.kind === "Profile") {
+            setProfileId(command.value);
+            setInput(input.replace(/\/[^\s]*$/, ""));
+        } else setInput(input.replace(/\/[^\s]*$/, command.value));
+        setCommandsHidden(true);
+    };
+
     if (loading) return <main className="p-6 text-sm">Loading...</main>;
     if (!token) return <main className="p-6 text-sm">Sign in to use the AI assistant.</main>;
 
     return (
         <main className="flex h-[calc(100dvh-2rem)] min-h-[540px] overflow-hidden bg-[var(--color-surface)] text-sm text-[var(--color-text-primary)]">
             <section className="flex min-w-0 flex-1 flex-col">
-                <div className="flex-1 overflow-y-auto px-5 py-4 sm:px-10">
-                    <div className="mx-auto max-w-3xl space-y-4">
+                <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-8">
+                    <div className="mx-auto max-w-3xl space-y-6">
                         {messages.length === 0 && (
-                            <div className="mx-auto flex max-w-lg flex-col items-center py-10 text-center">
-                                <div className="mb-5 rounded-2xl bg-[var(--color-primary)]/10 p-4">
+                            <div className="mx-auto flex max-w-lg flex-col items-center pb-5 pt-12 text-center">
+                                <div className="mb-3 rounded-xl bg-[var(--color-primary)]/10 p-2.5">
                                     <Sparkles className="h-6 w-6 text-[var(--color-primary)]" />
                                 </div>
                                 <h2 className="text-xl font-medium">What are we working on?</h2>
@@ -191,12 +275,13 @@ export default function AiPage() {
                                     Plan your week, untangle a topic, or turn your notes into
                                     something useful.
                                 </p>
-                                <div className="mt-7 grid w-full gap-3 sm:grid-cols-2">
+                                <div className="mt-5 grid w-full gap-2 sm:grid-cols-2">
                                     {[
                                         "Help me plan my study week",
                                         "Quiz me on a topic",
                                         "Break an assignment into steps",
-                                        "Create a system agent",
+                                        "Would you like me to help you study?",
+                                        "Would you like me to create your schedule?",
                                     ].map((suggestion) => (
                                         <Button
                                             key={suggestion}
@@ -212,55 +297,43 @@ export default function AiPage() {
                             </div>
                         )}
                         {messages.map((message) => (
-                            <div
+                            <article
                                 key={message.id}
                                 className={
                                     message.role === "user"
-                                        ? "ml-auto max-w-[85%] rounded-2xl bg-[var(--color-primary)]/10 px-4 py-3"
-                                        : "max-w-full py-2"
+                                        ? "ml-auto max-w-[min(85%,42rem)] rounded-2xl bg-[var(--color-primary)]/10 px-4 py-3"
+                                        : "max-w-full py-1"
                                 }
                             >
-                                <p className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-secondary)]">
-                                    {message.role === "user" ? "You" : "SchoolMate"}
+                                <p className="mb-1.5 text-[11px] font-medium text-[var(--color-text-secondary)]">
+                                    {message.role === "user" ? "You" : "Assistant"}
                                 </p>
-                                {message.parts.map((part, index) =>
-                                    part.type === "text" ? (
-                                        <Markdown key={index}>{part.text}</Markdown>
-                                    ) : part.type === "reasoning" ? (
-                                        <details
-                                            key={index}
-                                            className="my-2 text-xs text-[var(--color-text-secondary)]"
-                                        >
-                                            <summary className="cursor-pointer">
-                                                Provider reasoning
-                                                {part.state === "streaming" ? " · streaming" : ""}
-                                            </summary>
-                                            <Markdown className="mt-2">{part.text}</Markdown>
-                                        </details>
-                                    ) : part.type === "dynamic-tool" ||
-                                      part.type.startsWith("tool-") ? (
-                                        <details
-                                            key={index}
-                                            className="my-2 rounded-lg border border-[var(--color-border-subtle)] p-2 text-xs"
-                                        >
-                                            <summary className="cursor-pointer">
-                                                {"toolName" in part
-                                                    ? String(part.toolName)
-                                                    : part.type.slice(5)}{" "}
-                                                ·{" "}
-                                                {"state" in part
-                                                    ? String(part.state).replaceAll("-", " ")
-                                                    : "running"}
-                                            </summary>
-                                            <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words">
-                                                {JSON.stringify(part, null, 2)}
-                                            </pre>
-                                        </details>
-                                    ) : null,
-                                )}
-                            </div>
+                                <AIMessageParts
+                                    parts={message.parts}
+                                    showActivity={
+                                        message.role === "assistant" &&
+                                        message.id ===
+                                            [...messages]
+                                                .reverse()
+                                                .find((item) => item.role === "assistant")?.id
+                                    }
+                                    isStreaming={
+                                        message.role === "assistant" &&
+                                        (status === "streaming" || status === "submitted")
+                                    }
+                                    onQuestionAnswer={answerQuestion}
+                                    onToolApproval={(approvalId, approved) =>
+                                        addToolApprovalResponse({ id: approvalId, approved })
+                                    }
+                                />
+                            </article>
                         ))}
-                        {status === "submitted" && <Text variant="caption">Thinking…</Text>}
+                        {status === "submitted" && (
+                            <div className="flex items-center gap-2 text-xs text-[var(--color-text-secondary)]">
+                                <Brain className="h-3.5 w-3.5 animate-pulse text-[var(--color-primary)]" />
+                                Thinking…
+                            </div>
+                        )}
                         {loadingChat && <p role="status">Loading conversation…</p>}
                         {workspaceError && (
                             <div role="alert" className="text-red-600">
@@ -270,7 +343,12 @@ export default function AiPage() {
                                     variant="ghost"
                                     onClick={() =>
                                         void loadWorkspace().catch((error: Error) =>
-                                            setWorkspaceError(error.message),
+                                            setWorkspaceError(
+                                                getClientErrorMessage(
+                                                    error,
+                                                    "Workspace data could not be loaded.",
+                                                ),
+                                            ),
                                         )
                                     }
                                 >
@@ -280,7 +358,7 @@ export default function AiPage() {
                         )}
                         {error && (
                             <p role="alert" className="text-sm text-red-600">
-                                {error.message}
+                                {getClientErrorMessage(error, "The AI request failed.")}
                                 <Button
                                     size="sm"
                                     variant="ghost"
@@ -296,20 +374,66 @@ export default function AiPage() {
                         <div ref={bottom} />
                     </div>
                 </div>
-                <div className="mx-auto w-full max-w-4xl px-5 pb-5 sm:px-10">
+                <div className="w-full border-t border-[var(--color-border-subtle)] bg-[var(--color-surface)] px-4 pb-4 pt-3 sm:px-8">
                     <form
                         onSubmit={(event) => {
                             event.preventDefault();
                             send();
                         }}
-                        className="rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised,var(--color-surface))] p-3 shadow-sm"
+                        className="relative mx-auto max-w-3xl rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-raised)] px-3 py-2 shadow-[var(--shadow-sm)] focus-within:border-[var(--color-focus)] focus-within:shadow-[var(--shadow-focus)]"
                     >
+                        {showCommands && (
+                            <div
+                                role="listbox"
+                                aria-label="Slash commands"
+                                className="absolute bottom-full left-0 z-30 mb-3 w-full max-w-md rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-raised)] p-1.5 shadow-lg"
+                            >
+                                {commands.map((command, index) => (
+                                    <button
+                                        type="button"
+                                        role="option"
+                                        aria-selected={index === commandIndex % commands.length}
+                                        key={command.kind + command.value}
+                                        onClick={() => selectCommand(command)}
+                                        className={
+                                            "flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm " +
+                                            (index === commandIndex % commands.length
+                                                ? "bg-[var(--color-primary)]/10"
+                                                : "hover:bg-[var(--color-primary)]/5")
+                                        }
+                                    >
+                                        <span>{command.name}</span>
+                                        <span className="text-xs text-[var(--color-text-secondary)]">
+                                            {command.kind}
+                                        </span>
+                                    </button>
+                                ))}
+                            </div>
+                        )}
                         <Textarea
-                            aria-label="Message SchoolMate"
+                            aria-label="Message assistant"
                             placeholder="Ask anything about your schoolwork…"
                             rows={2}
                             disabled={loadingChat}
                             onKeyDown={(event) => {
+                                if (
+                                    showCommands &&
+                                    ["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"].includes(
+                                        event.key,
+                                    )
+                                ) {
+                                    event.preventDefault();
+                                    if (event.key === "Escape") setCommandsHidden(true);
+                                    else if (event.key === "ArrowDown")
+                                        setCommandIndex((index) => (index + 1) % commands.length);
+                                    else if (event.key === "ArrowUp")
+                                        setCommandIndex(
+                                            (index) =>
+                                                (index + commands.length - 1) % commands.length,
+                                        );
+                                    else selectCommand(commands[commandIndex % commands.length]);
+                                    return;
+                                }
                                 if (
                                     event.key === "Enter" &&
                                     !event.shiftKey &&
@@ -320,51 +444,85 @@ export default function AiPage() {
                                 }
                             }}
                             value={input}
-                            onChange={(event) => setInput(event.target.value)}
-                            className="resize-none border-0 text-sm shadow-none"
+                            onChange={(event) => {
+                                setInput(event.target.value);
+                                setCommandsHidden(false);
+                                setCommandIndex(0);
+                            }}
+                            className="!min-h-[42px] !h-[42px] max-h-48 resize-y !rounded-none !border-0 !bg-transparent !px-2 !py-2 text-sm !shadow-none focus:!ring-0"
                         />
-                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                            <details className="relative">
-                                <summary className="cursor-pointer list-none rounded-md px-2 py-1.5 text-xs hover:bg-[var(--color-primary)]/5">
-                                    Profile:{" "}
-                                    <span className="font-medium">
-                                        {profiles.find((profile) => profile.id === profileId)
-                                            ?.name ?? "AI Choice"}
-                                    </span>{" "}
-                                    ▾
-                                </summary>
-                                <div className="absolute bottom-full left-0 z-20 mb-2 w-72 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface)] p-3 shadow-xl">
-                                    <Select
-                                        label="Conversation profile"
-                                        hint="AI Choice lets the assistant choose the approach. A profile's attached skills must always be read."
-                                        value={profileId}
-                                        onChange={(event) => setProfileId(event.target.value)}
-                                        options={[
-                                            {
-                                                value: "ai-choice",
-                                                label: "AI Choice — choose for me",
-                                            },
-                                            ...profiles.map((profile) => ({
-                                                value: profile.id,
-                                                label: profile.name,
-                                            })),
-                                        ]}
-                                    />
-                                    <Link
-                                        href="/ai/profiles"
-                                        className="mt-3 flex items-center gap-2 text-xs text-[var(--color-primary)]"
-                                    >
-                                        <Settings2 className="h-3.5 w-3.5" />
-                                        Manage profiles & required skills
-                                    </Link>
-                                </div>
-                            </details>
+                        <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+                            <Select
+                                aria-label="Conversation profile"
+                                value={profileId}
+                                className="!border-0 !bg-transparent !py-1 text-xs !shadow-none"
+                                onChange={(event) =>
+                                    event.target.value === "manage"
+                                        ? router.push("/ai/profiles")
+                                        : setProfileId(event.target.value)
+                                }
+                                options={[
+                                    { value: "ai-choice", label: "AI Choice" },
+                                    ...profiles.map((profile) => ({
+                                        value: profile.id,
+                                        label: profile.name,
+                                    })),
+                                    { value: "manage", label: "Manage profiles…" },
+                                ]}
+                            />
+                            <Select
+                                aria-label="Response detail"
+                                value={responseMode}
+                                className="!border-0 !bg-transparent !py-1 text-xs !shadow-none"
+                                onChange={(event) =>
+                                    setResponseMode(
+                                        event.target.value as "details" | "summary" | "count",
+                                    )
+                                }
+                                options={[
+                                    { value: "details", label: "Details" },
+                                    { value: "summary", label: "Summary" },
+                                    { value: "count", label: "Count only" },
+                                ]}
+                            />
+                            <Select
+                                aria-label="Date scope"
+                                value={dateRange}
+                                className="!border-0 !bg-transparent !py-1 text-xs !shadow-none"
+                                onChange={(event) =>
+                                    setDateRange(
+                                        event.target.value as
+                                            | "all"
+                                            | "next-7-days"
+                                            | "next-30-days",
+                                    )
+                                }
+                                options={[
+                                    { value: "all", label: "Any date" },
+                                    { value: "next-7-days", label: "Next 7 days" },
+                                    { value: "next-30-days", label: "Next 30 days" },
+                                ]}
+                            />
+                            {temporary && (
+                                <span className="flex items-center gap-1 text-xs text-[var(--color-text-secondary)]">
+                                    <Ghost className="h-3 w-3" />
+                                    Temporary
+                                </span>
+                            )}
                             <Link
                                 href="/ai/skills"
                                 className="mr-auto flex items-center gap-1 text-xs text-[var(--color-text-secondary)]"
                             >
                                 <SlidersHorizontal className="h-3.5 w-3.5" />
                                 Skills
+                            </Link>
+                            <Link
+                                href="/settings/ai"
+                                aria-label="AI settings"
+                                title="AI settings"
+                                className="rounded-md p-2 text-[var(--color-text-secondary)] hover:bg-[var(--color-primary)]/10"
+                            >
+                                <Settings2 className="h-4 w-4" />
                             </Link>
                             {status === "streaming" || status === "submitted" ? (
                                 <Button size="sm" type="button" onClick={() => void stop()}>
@@ -373,12 +531,7 @@ export default function AiPage() {
                             ) : (
                                 <Button
                                     size="sm"
-                                    disabled={
-                                        loadingChat ||
-                                        !input.trim() ||
-                                        status === "streaming" ||
-                                        status === "submitted"
-                                    }
+                                    disabled={loadingChat || !input.trim()}
                                     type="submit"
                                 >
                                     Send
@@ -386,10 +539,6 @@ export default function AiPage() {
                             )}
                         </div>
                     </form>
-                    <p className="mt-2 text-center text-[10px] text-[var(--color-text-secondary)]">
-                        All skills are available. Use /tasks or /study-materials to request one
-                        directly.
-                    </p>
                 </div>
             </section>
             <aside
@@ -400,12 +549,9 @@ export default function AiPage() {
             >
                 <div className="flex items-center justify-between p-3">
                     {railOpen && (
-                        <Link
-                            href="/settings/ai"
-                            className="text-xs text-[var(--color-text-secondary)]"
-                        >
-                            AI settings
-                        </Link>
+                        <span className="text-xs text-[var(--color-text-secondary)]">
+                            Conversations
+                        </span>
                     )}
                     <Button
                         variant="ghost"
@@ -424,16 +570,25 @@ export default function AiPage() {
                 </div>
                 {railOpen && (
                     <>
-                        <div className="px-3 pb-3">
+                        <div className="flex items-center gap-1 px-3 pb-3">
                             <Button
                                 variant="outline"
                                 size="sm"
                                 className="w-full"
                                 disabled={status === "streaming" || status === "submitted"}
-                                onClick={newChat}
+                                onClick={() => newChat()}
                             >
                                 + Create chat
                             </Button>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                iconOnly
+                                aria-label="Start temporary chat"
+                                title="Temporary chat — not saved to history"
+                                leftIcon={<Ghost className="h-4 w-4" />}
+                                onClick={() => newChat(true)}
+                            />
                         </div>
                         <div className="min-h-0 flex-1 overflow-y-auto px-3">
                             <p className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-secondary)]">

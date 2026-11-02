@@ -14,6 +14,7 @@ import {
     Users,
 } from "lucide-react";
 import { useCss } from "@/lib/css";
+import { formatDate, formatTime } from "@/lib/client/date";
 import {
     Button,
     SearchInput,
@@ -72,7 +73,7 @@ function EventCard({
                     <div className="flex items-center gap-2 text-sm text-[var(--color-text-secondary)]">
                         <Calendar className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-tertiary)]" />
                         <span>
-                            {new Date(event.date).toLocaleDateString("en-AU", {
+                            {formatDate(event.date, {
                                 weekday: "short",
                                 month: "short",
                                 day: "numeric",
@@ -84,15 +85,9 @@ function EventCard({
                 <div className="flex items-center gap-2 text-sm text-[var(--color-text-secondary)]">
                     <Clock className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-tertiary)]" />
                     <span>
-                        {new Date(event.start).toLocaleTimeString("en-AU", {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                        })}
+                        {formatTime(event.start)}
                         {" – "}
-                        {new Date(event.end).toLocaleTimeString("en-AU", {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                        })}
+                        {formatTime(event.end)}
                     </span>
                 </div>
 
@@ -271,7 +266,7 @@ export default function TimetablePage() {
         setSelectedDate(d);
     };
 
-    const weekLabel = selectedDate.toLocaleDateString("en-AU", {
+    const weekLabel = formatDate(selectedDate, {
         day: "numeric",
         month: "short",
         year: "numeric",
@@ -397,7 +392,7 @@ export default function TimetablePage() {
                             const dayEvents = applyFilters(
                                 day.events.map((e) => ({ ...e, date: day.date })),
                             );
-                            const dayName = new Date(day.date).toLocaleDateString("en-AU", {
+                            const dayName = formatDate(day.date, {
                                 weekday: "long",
                                 month: "short",
                                 day: "numeric",

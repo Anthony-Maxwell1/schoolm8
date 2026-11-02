@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useAuth } from "@/context/authContext";
+import { getClientErrorMessage, getResponseError } from "@/lib/client/errors";
 
 /** Polls only while mounted; server transactions deduplicate execution across tabs. */
 export default function AgentTriggers() {
@@ -21,7 +22,10 @@ export default function AgentTriggers() {
                     headers,
                     signal: controller.signal,
                 });
-                if (!response.ok) throw new Error("Unable to check agent triggers");
+                if (!response.ok)
+                    throw new Error(
+                        await getResponseError(response, "Unable to check agent triggers."),
+                    );
                 const data = await response.json();
                 const agents = (data.agents ?? [])
                     .filter(
@@ -38,12 +42,11 @@ export default function AgentTriggers() {
                         signal: controller.signal,
                     });
                     if (!result.ok)
-                        throw new Error((await result.json()).error || "Agent trigger failed");
+                        throw new Error(await getResponseError(result, "Agent trigger failed."));
                 }
                 if (!stopped) setError("");
             } catch (error) {
-                if (!stopped)
-                    setError(error instanceof Error ? error.message : "Agent trigger failed");
+                if (!stopped) setError(getClientErrorMessage(error, "Agent trigger failed."));
             } finally {
                 busy = false;
             }

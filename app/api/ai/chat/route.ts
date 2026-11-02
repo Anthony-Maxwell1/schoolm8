@@ -17,7 +17,13 @@ import { getUid } from "@/lib/access/auth";
 import { schema } from "@/lib/firebaseSchema";
 import { AIInstructions } from "@/lib/ai/ai";
 import { tools } from "@/lib/ai/tools";
-import { chatId as validateChatId, generateChatTitle, persistChat, serializableTools } from "@/lib/ai/chat-backend";
+import {
+    chatId as validateChatId,
+    generateChatTitle,
+    persistChat,
+    serializableTools,
+    compactMessages,
+} from "@/lib/ai/chat-backend";
 
 export const maxDuration = 60;
 
@@ -54,13 +60,40 @@ export async function POST(req: Request) {
             agentId,
             chatId,
             timeZone,
-        }: { messages: UIMessage[]; profileId?: string; skillId?: string; agentId?: string; chatId?: string; timeZone?: string } =
-            await req.json();
+            temporary,
+            aiContext,
+        }: {
+            messages: UIMessage[];
+            profileId?: string;
+            skillId?: string;
+            agentId?: string;
+            chatId?: string;
+            timeZone?: string;
+            temporary?: boolean;
+            aiContext?: {
+                page?: string;
+                responseMode?: "details" | "summary" | "count";
+                dateRange?: "all" | "next-7-days" | "next-30-days";
+            };
+        } = await req.json();
         const id = validateChatId(chatId);
-        if (!Array.isArray(messages) || messages.length === 0) return Response.json({ error: "messages must be a nonempty UIMessage array" }, { status: 400 });
+        if (!Array.isArray(messages) || messages.length === 0)
+            return Response.json(
+                { error: "messages must be a nonempty UIMessage array" },
+                { status: 400 },
+            );
         let localTime = new Date().toISOString();
         if (typeof timeZone === "string") {
-            try { localTime = new Intl.DateTimeFormat("en-AU", { dateStyle: "full", timeStyle: "long", timeZone }).format(new Date()) + ` (${timeZone})`; } catch { /* Invalid client timezone: use authoritative UTC. */ }
+            try {
+                localTime =
+                    new Intl.DateTimeFormat("en-AU", {
+                        dateStyle: "full",
+                        timeStyle: "long",
+                        timeZone,
+                    }).format(new Date()) + ` (${timeZone})`;
+            } catch {
+                /* Invalid client timezone: use authoritative UTC. */
+            }
         }
         const agent = agentId ? await schema.ai.getAgent(userId, agentId) : null;
         if (agentId && !agent) return Response.json({ error: "Agent not found" }, { status: 404 });
@@ -120,7 +153,18 @@ export async function POST(req: Request) {
                 : "",
             agent ? `System agent (${String(agent.name)}): ${String(agent.instructions)}` : "",
         ].join("\n");
-        const system = `${AIInstructions}\nCurrent server-verified time: ${localTime}. For date-sensitive tools, supply explicit dates in the user timezone; do not rely on a tool default of today (which may use UTC).\n\n${selectedProfile ? "Follow the selected conversation profile." : "Choose the most appropriate profile below for the user's request; do not apply unrelated profiles. Explain your approach when helpful."}\n\nUser context:\n${context}`;
+        const clientContext = [
+            aiContext?.page ? `Current app page: ${aiContext.page}.` : "",
+            aiContext?.responseMode
+                ? `Response preference: ${aiContext.responseMode}. For count, return only totals; for summary, keep results concise.`
+                : "",
+            aiContext?.dateRange
+                ? `Date scope: ${aiContext.dateRange}. Apply it to date-based requests unless the user gives a different range.`
+                : "",
+        ]
+            .filter(Boolean)
+            .join(" ");
+        const system = `${AIInstructions}\nCurrent server-verified time: ${localTime}. For date-sensitive tools, supply explicit dates in the user timezone; do not rely on a tool default of today (which may use UTC).\n\n${selectedProfile ? "Follow the selected conversation profile." : "Choose the most appropriate profile below for the user's request; do not apply unrelated profiles. Explain your approach when helpful."}\n\n${clientContext}\n\nUser context:\n${context}`;
         const provider = config.provider ?? "gemini";
         const model = (
             provider === "gemini"
@@ -131,13 +175,24 @@ export async function POST(req: Request) {
                     ? createDeepSeek({ apiKey: config.apiKey })(config.model)
                     : createOpenAI({ apiKey: config.apiKey })(config.model)
         ) as LanguageModel;
-        const existing = await schema.ai.getChat(userId, id);
-        const title = existing?.title && existing.title !== "New chat" ? String(existing.title) : await generateChatTitle(model, messages);
-        await persistChat(userId, id, title, messages);
+        const existing = (temporary ? null : await schema.ai.getChat(userId, id)) as Record<
+            string,
+            unknown
+        > | null;
+        const title =
+            existing?.title && existing.title !== "New chat"
+                ? String(existing.title)
+                : temporary
+                  ? "Temporary chat"
+                  : await generateChatTitle(model, messages).catch((error: unknown) => {
+                        console.error("Chat title generation failed", error);
+                        return "New chat";
+                    });
+        if (!temporary) await persistChat(userId, id, title, messages);
         const result = streamText({
             model,
             system,
-            messages: await convertToModelMessages(messages),
+            messages: await convertToModelMessages(compactMessages(messages)),
             tools: serializableTools(tools(userId)),
             stopWhen: stepCountIs(10),
         });
@@ -148,7 +203,7 @@ export async function POST(req: Request) {
                 stream: result.stream,
                 originalMessages: messages,
                 onEnd: async ({ messages: completedMessages }) => {
-                    await persistChat(userId, id, title, completedMessages);
+                    if (!temporary) await persistChat(userId, id, title, completedMessages);
                 },
                 onError: (error) => {
                     console.error("AI chat stream failed", error);
@@ -163,4 +218,3 @@ export async function POST(req: Request) {
         );
     }
 }
-

@@ -11,6 +11,7 @@ import {
     sendEmailVerification,
 } from "firebase/auth";
 import { useRouter } from "next/navigation";
+import { getClientErrorMessage } from "@/lib/client/errors";
 
 const backgroundImage = "/images/backgrounds/builtin/onboarding.png";
 
@@ -27,7 +28,7 @@ export default function SignInPage() {
 
     useEffect(() => {
         if (message) {
-            setError(message);
+            setError(getClientErrorMessage(message));
         }
     }, [message]);
 
@@ -45,7 +46,7 @@ export default function SignInPage() {
                 );
             })
             .catch((err) => {
-                setError(err.message);
+                setError(getClientErrorMessage(err, "Unable to send the password reset email."));
             });
     };
     const createFirestoreDoc = async (user: any) => {
@@ -74,7 +75,7 @@ export default function SignInPage() {
                     router.push(redirectUrl);
                 }
             })
-            .catch((err: any) => {
+            .catch((err: unknown) => {
                 console.error("Error initializing user data:", err);
                 throw err;
             });
@@ -99,8 +100,8 @@ export default function SignInPage() {
             }
 
             await createFirestoreDoc(user);
-        } catch (err: any) {
-            setError(err.message);
+        } catch (err: unknown) {
+            setError(getClientErrorMessage(err, "Unable to sign in."));
         } finally {
             setLoading(false);
         }
@@ -113,8 +114,8 @@ export default function SignInPage() {
             await auth.signOut();
 
             setError("Verification email resent. Check your inbox.");
-        } catch (err: any) {
-            setError(err.message);
+        } catch (err: unknown) {
+            setError(getClientErrorMessage(err, "Unable to resend the verification email."));
         }
     };
     const handleGoogleSignIn = async () => {
@@ -126,8 +127,8 @@ export default function SignInPage() {
             const result = await signInWithPopup(auth, provider);
             await createFirestoreDoc(result.user);
             // router.push("/dashboard");
-        } catch (err: any) {
-            setError(err.message);
+        } catch (err: unknown) {
+            setError(getClientErrorMessage(err, "Unable to sign in with Google."));
         } finally {
             setLoading(false);
         }

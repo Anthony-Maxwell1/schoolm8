@@ -30,6 +30,10 @@ export async function POST(req: Request) {
             );
         }
         const id = typeof body.id === "string" && body.id ? body.id : uuidv4();
+        const existing = id ? await schema.ai.getAgent(userId, id) : null;
+        if (existing?.system) {
+            return NextResponse.json({ error: "System agents cannot be edited" }, { status: 403 });
+        }
         await schema.ai.saveAgent(userId, id, {
             name,
             instructions,
@@ -58,7 +62,13 @@ export async function DELETE(req: Request) {
     try {
         const id = new URL(req.url).searchParams.get("id");
         if (!id) return NextResponse.json({ error: "Missing agent id" }, { status: 400 });
-        await schema.ai.deleteAgent(getUid(req), id);
+        const userId = getUid(req);
+        const existing = await schema.ai.getAgent(userId, id);
+        if (!existing) return NextResponse.json({ error: "Agent not found" }, { status: 404 });
+        if (existing.system) {
+            return NextResponse.json({ error: "System agents cannot be deleted" }, { status: 403 });
+        }
+        await schema.ai.deleteAgent(userId, id);
         return NextResponse.json({ deleted: true });
     } catch (error) {
         return NextResponse.json(

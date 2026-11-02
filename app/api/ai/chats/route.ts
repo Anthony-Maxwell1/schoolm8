@@ -28,8 +28,9 @@ export async function POST(req: Request) {
         const userId = getUid(req);
         const body = await req.json();
         const id = validateChatId(body.id || uuidv4());
-        if (!Array.isArray(body.messages)) return NextResponse.json({ error: "messages must be an array" }, { status: 400 });
-        const existing = await schema.ai.getChat(userId, id);
+        if (!Array.isArray(body.messages))
+            return NextResponse.json({ error: "messages must be an array" }, { status: 400 });
+        const existing = (await schema.ai.getChat(userId, id)) as Record<string, unknown> | null;
         const title = existing?.title ? String(existing.title) : "New chat";
         await persistChat(userId, id, title, body.messages);
         return NextResponse.json({ id });
@@ -55,4 +56,3 @@ export async function DELETE(req: Request) {
         );
     }
 }
-

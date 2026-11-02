@@ -33,7 +33,7 @@ const providerInfo: Record<
         chips: [
             "Good at research",
             "Cheap",
-            "Free plan that covers almost all learners",
+            "Free plan works for almost all leaners",
             "Recommended",
         ],
         description: "A balanced choice for everyday school work.",
@@ -123,16 +123,16 @@ export default function AiSettingsPage() {
             });
             const data = await response.json();
             if (!response.ok) throw new Error(data.error ?? "Could not save AI settings");
-            const availableModels = await loadModels(data.provider);
-            const selectedModel = availableModels[0]?.id ?? data.model;
-            setSettings({ ...data, model: selectedModel });
-            if (selectedModel && selectedModel !== data.model) {
-                await fetch("/api/ai/settings", {
-                    method: "PUT",
-                    headers: { ...headers, "Content-Type": "application/json" },
-                    body: JSON.stringify({ provider: data.provider, model: selectedModel }),
-                });
-            }
+            // const availableModels = await loadModels(data.provider);
+            // const selectedModel = availableModels[0]?.id ?? data.model;
+            // setSettings({ ...data, model: selectedModel });
+            // if (selectedModel && selectedModel !== data.model) {
+            //     await fetch("/api/ai/settings", {
+            //         method: "PUT",
+            //         headers: { ...headers, "Content-Type": "application/json" },
+            //         body: JSON.stringify({ provider: data.provider, model: selectedModel }),
+            //     });
+            // }
             setKey("");
             toast.success("AI settings saved");
         } catch (error) {
