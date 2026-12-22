@@ -10,11 +10,11 @@ import {
     createViewWeekAgenda,
 } from "@schedule-x/calendar";
 import { createEventsServicePlugin } from "@schedule-x/events-service";
-import "temporal-polyfill/global";
+import { Temporal } from "temporal-polyfill";
 import "@schedule-x/theme-default/dist/index.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/context/authContext";
-import { Button, DropdownMenu, Modal, Text } from "@/components/ui/components";
+import { Button, DropdownMenu, Modal, PageSkeleton, Text } from "@/components/ui/components";
 import {
     ChevronDown,
     ChevronLeft,
@@ -30,6 +30,7 @@ import { toast } from "react-toastify";
 import { defaultSettings, TimetableLayerSettings } from "@/lib/schedule/layers";
 import { createDragAndDropPlugin } from "@/lib/calendar/drag-and-drop";
 import { createResizePlugin } from "@/lib/calendar/resize";
+import { isoDate } from "@/lib/client/date";
 
 type Extra = Record<string, unknown>;
 type Event = {
@@ -353,15 +354,7 @@ export default function CalendarApp() {
             if (!scheduleId) return;
             const visibleFrom = range.start.toPlainDate().toString();
             const visibleTo = range.end.toPlainDate().toString();
-            const visibleDays = Math.max(
-                1,
-                Math.round(
-                    (Date.parse(`${visibleTo}T00:00:00Z`) -
-                        Date.parse(`${visibleFrom}T00:00:00Z`)) /
-                        86_400_000,
-                ),
-            );
-            const preloadDays = Math.min(7, visibleDays);
+            const preloadDays = 7;
             const fromDate = new Date(`${visibleFrom}T00:00:00Z`);
             fromDate.setUTCDate(fromDate.getUTCDate() - preloadDays);
             const toDate = new Date(`${visibleTo}T00:00:00Z`);
@@ -375,26 +368,14 @@ export default function CalendarApp() {
             const existingTimer = rangeTimers.current.get(key);
             if (existingTimer) window.clearTimeout(existingTimer);
             const timer = window.setTimeout(async () => {
-                const toastId = toast.loading("Loading timetable data…");
                 try {
                     const body = await request(
                         `/api/schedule/events?scheduleId=${encodeURIComponent(scheduleId)}&from=${from}&to=${to}`,
                     );
                     if (body.schedule) setSchedule(body.schedule);
-                    toast.update(toastId, {
-                        render: "Timetable updated",
-                        type: "success",
-                        isLoading: false,
-                        autoClose: 1800,
-                    });
                 } catch (e) {
                     requestedRanges.current.delete(key);
-                    toast.update(toastId, {
-                        render: e instanceof Error ? e.message : "Could not load timetable",
-                        type: "error",
-                        isLoading: false,
-                        autoClose: 4000,
-                    });
+                    setError(e instanceof Error ? e.message : "Could not load timetable");
                 } finally {
                     rangeTimers.current.delete(key);
                 }
@@ -412,11 +393,11 @@ export default function CalendarApp() {
 
     useEffect(() => {
         if (!scheduleId) return;
-        const today = new Date();
-        today.setUTCHours(0, 0, 0, 0);
-        const fromDate = new Date(today);
+        const today = isoDate();
+        const todayDate = new Date(`${today}T00:00:00Z`);
+        const fromDate = new Date(todayDate);
         fromDate.setUTCDate(fromDate.getUTCDate() - 7);
-        const toDate = new Date(today);
+        const toDate = new Date(todayDate);
         toDate.setUTCDate(toDate.getUTCDate() + 7);
         const from = fromDate.toISOString().slice(0, 10);
         const to = toDate.toISOString().slice(0, 10);
@@ -540,7 +521,7 @@ export default function CalendarApp() {
         }
     };
 
-    if (authLoading) return <div className="p-8">Loading schedule…</div>;
+    if (authLoading) return <PageSkeleton variant="calendar" />;
 
     const findEvent = (eventId: string) => {
         for (const layer of schedule?.layers ?? []) {

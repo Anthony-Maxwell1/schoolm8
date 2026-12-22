@@ -52,10 +52,7 @@ async function resolveCredential(
         const sessionCookie = req.cookies.get(SESSION_COOKIE_NAME)?.value;
         if (sessionCookie) {
             // Revocation checks require a network request and make every dev request wait on Firebase.
-            const decoded = await auth.verifySessionCookie(
-                sessionCookie,
-                checkRevoked,
-            );
+            const decoded = await auth.verifySessionCookie(sessionCookie, checkRevoked);
             return { uid: decoded.uid, oauth: null };
         }
     } catch {
@@ -66,7 +63,9 @@ async function resolveCredential(
 }
 
 function jsonError(status: number, error: string) {
-    return NextResponse.json({ error }, { status });
+    const response = NextResponse.json({ error }, { status });
+    response.headers.set("Cache-Control", "no-store, max-age=0");
+    return response;
 }
 
 export async function proxy(req: NextRequest) {
@@ -81,10 +80,7 @@ export async function proxy(req: NextRequest) {
     }
 
     const isApi = pathname.startsWith("/api/");
-    const credential = await resolveCredential(
-        req,
-        requiresRevocationCheck(pathname, req.method),
-    );
+    const credential = await resolveCredential(req, requiresRevocationCheck(pathname, req.method));
 
     if (!credential) {
         if (isApi) {
@@ -92,7 +88,9 @@ export async function proxy(req: NextRequest) {
         }
         const signInUrl = new URL("/auth", req.url);
         signInUrl.searchParams.set("next", pathname);
-        return NextResponse.redirect(signInUrl);
+        const response = NextResponse.redirect(signInUrl);
+        response.headers.set("Cache-Control", "no-store, max-age=0");
+        return response;
     }
 
     const { uid, oauth } = credential;
@@ -106,9 +104,11 @@ export async function proxy(req: NextRequest) {
                 cacheTtl: requiresRevocationCheck(pathname, req.method) ? 0 : undefined,
             });
             if (access.status !== 200) {
-                return NextResponse.json(access.body ?? { error: "Forbidden" }, {
+                const response = NextResponse.json(access.body ?? { error: "Forbidden" }, {
                     status: access.status,
                 });
+                response.headers.set("Cache-Control", "no-store, max-age=0");
+                return response;
             }
         }
 
@@ -149,8 +149,12 @@ export async function proxy(req: NextRequest) {
     if (pageAccess.status !== 200) {
         const deniedUrl = new URL("/auth", req.url);
         deniedUrl.searchParams.set("error", "forbidden");
-        return NextResponse.redirect(deniedUrl);
+        const response = NextResponse.redirect(deniedUrl);
+        response.headers.set("Cache-Control", "no-store, max-age=0");
+        return response;
     }
 
-    return NextResponse.next();
+    const response = NextResponse.next();
+    response.headers.set("Cache-Control", "private, no-store, max-age=0");
+    return response;
 }

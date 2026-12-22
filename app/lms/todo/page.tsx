@@ -16,7 +16,7 @@ import {
     Text,
     Badge,
     Button,
-    Spinner,
+    Skeleton,
     EmptyState,
     Modal,
     Select,
@@ -237,8 +237,19 @@ export default function TodoPage() {
                 {/* List */}
                 <div className="mt-6">
                     {isLoading ? (
-                        <div className="flex items-center gap-3 py-16 text-[var(--color-text-secondary)]">
-                            <Spinner size="md" /> Loading your assignments…
+                        <div className="space-y-2">
+                            {Array.from({ length: 5 }).map((_, index) => (
+                                <div
+                                    key={index}
+                                    className="flex items-center justify-between gap-4 rounded-[var(--radius-lg)] border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] px-4 py-3"
+                                >
+                                    <div className="flex-1 space-y-2">
+                                        <Skeleton variant="text" width="55%" height={16} />
+                                        <Skeleton variant="text" width="35%" height={12} />
+                                    </div>
+                                    <Skeleton variant="button" width={72} />
+                                </div>
+                            ))}
                         </div>
                     ) : visible.length === 0 ? (
                         <EmptyState

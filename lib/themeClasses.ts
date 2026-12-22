@@ -28,15 +28,48 @@ export const tw = (classes: string) => classes;
 export const defaultThemes: ThemeMap = {
     "basic-minimal": {
         classes: {
-            TileOuter: tw("p-6"),
-            TileOuterNoTopBar: tw("p-6"),
-            TileOuterHoverEffects: tw(""),
-            TileOuterShadow: tw(""),
+            TileOuter: tw("p-3 sm:p-4"),
+            TileOuterNoTopBar: tw("p-3 sm:p-4"),
+            TileOuterHoverEffects: tw("transition-transform duration-200 hover:-translate-y-0.5"),
+            TileOuterShadow: tw("drop-shadow-sm"),
             Tile: tw(
-                "h-full w-full bg-white rounded-2xl border border-neutral-200 shadow-sm flex flex-col overflow-hidden p-5",
+                "h-full w-full bg-[var(--color-surface-raised)] text-[var(--color-text-primary)] rounded-2xl border border-[var(--color-border)] shadow-[var(--shadow-sm)] flex flex-col overflow-hidden p-5",
             ),
         },
         imageUrl: "/images/themes/basic-minimal/preview.png",
+    },
+    "bento-soft": {
+        classes: {
+            TileOuter: tw("p-2.5 sm:p-3"),
+            TileOuterNoTopBar: tw("p-2.5 sm:p-3"),
+            TileOuterHoverEffects: tw("transition-all duration-200 hover:scale-[1.01]"),
+            TileOuterShadow: tw(""),
+            Tile: tw(
+                "h-full w-full bg-[var(--color-surface-raised)] text-[var(--color-text-primary)] rounded-3xl border border-[var(--color-border-subtle)] shadow-[var(--shadow-md)] flex flex-col overflow-hidden p-5",
+            ),
+        },
+    },
+    "editorial-paper": {
+        classes: {
+            TileOuter: tw("p-3"),
+            TileOuterNoTopBar: tw("p-3"),
+            TileOuterHoverEffects: tw("transition-colors duration-150"),
+            TileOuterShadow: tw(""),
+            Tile: tw(
+                "h-full w-full bg-[var(--color-surface-raised)] text-[var(--color-text-primary)] rounded-none border-t-2 border-t-[var(--color-primary)] border-x border-b border-[var(--color-border)] shadow-none flex flex-col overflow-hidden p-5",
+            ),
+        },
+    },
+    "obsidian-glass": {
+        classes: {
+            TileOuter: tw("p-3"),
+            TileOuterNoTopBar: tw("p-3"),
+            TileOuterHoverEffects: tw("transition-all duration-300 hover:-translate-y-0.5"),
+            TileOuterShadow: tw(""),
+            Tile: tw(
+                "h-full w-full rounded-2xl bg-slate-950/75 text-slate-100 backdrop-blur-xl border border-cyan-300/20 shadow-[0_8px_32px_rgba(8,145,178,0.18)] flex flex-col overflow-hidden p-5",
+            ),
+        },
     },
     retro: {
         classes: {

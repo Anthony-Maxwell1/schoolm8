@@ -7,15 +7,14 @@
 
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { authenticate, isAuthError } from "@/lib/ai/auth";
+import { getUid } from "@/lib/access/auth";
 import { createCalendarEvents, listBusyEvents } from "@/lib/googleCalendar";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
 export async function GET(req: Request) {
-    const authResult = await authenticate(req);
-    if (isAuthError(authResult)) return authResult.error;
+    const userId = getUid(req);
 
     const url = new URL(req.url);
     const start = url.searchParams.get("start") ?? new Date().toISOString().slice(0, 10);
@@ -25,7 +24,7 @@ export async function GET(req: Request) {
     const timeMax = new Date(new Date(timeMin).getTime() + days * 86400000).toISOString();
 
     try {
-        const { busy, events } = await listBusyEvents(authResult.uid, timeMin, timeMax);
+        const { busy, events } = await listBusyEvents(userId, timeMin, timeMax);
         return NextResponse.json({ connected: true, busy, events });
     } catch (err) {
         if (err instanceof Error && err.message === "not_connected") {
@@ -50,8 +49,7 @@ const eventSchema = z.object({
 const postSchema = z.object({ events: z.array(eventSchema).min(1).max(100) });
 
 export async function POST(req: Request) {
-    const authResult = await authenticate(req);
-    if (isAuthError(authResult)) return authResult.error;
+    const userId = getUid(req);
 
     let body: unknown;
     try {
@@ -69,8 +67,11 @@ export async function POST(req: Request) {
     }
 
     try {
-        const result = await createCalendarEvents(authResult.uid, parsed.data.events);
-        return NextResponse.json({ ...result, message: `Added ${result.created} to Google Calendar.` });
+        const result = await createCalendarEvents(userId, parsed.data.events);
+        return NextResponse.json({
+            ...result,
+            message: `Added ${result.created} to Google Calendar.`,
+        });
     } catch (err) {
         if (err instanceof Error && err.message === "not_connected") {
             return NextResponse.json(

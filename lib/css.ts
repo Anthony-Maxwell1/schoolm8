@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { createContext, createElement, useContext, useState, type ReactNode } from "react";
 import { baseCss } from "./css-base-additions";
+import { builtinTilePacks } from "./theme/tilePacks";
 
 const STORAGE_KEY = "app-css";
 
@@ -1464,7 +1465,8 @@ function createDefaultStore(): CssThemeStore {
             [DEFAULT_THEME_NAME]: defaultCss,
         },
         tileThemes: {
-            [DEFAULT_TILE_THEME_NAME]: defaultCss.components.tiles,
+            ...builtinTilePacks,
+            [DEFAULT_TILE_THEME_NAME]: builtinTilePacks.default ?? defaultCss.components.tiles,
         },
         currentTheme: DEFAULT_THEME_NAME,
         currentTileTheme: DEFAULT_TILE_THEME_NAME,
@@ -1546,7 +1548,8 @@ function normaliseStore(input: any): CssThemeStore {
     };
 
     const tileThemes: ThemeMap = {
-        [DEFAULT_TILE_THEME_NAME]: defaultCss.components.tiles,
+        ...builtinTilePacks,
+        [DEFAULT_TILE_THEME_NAME]: builtinTilePacks.default ?? defaultCss.components.tiles,
         ...input.tileThemes,
     };
 
@@ -1622,7 +1625,7 @@ function saveStore(store: CssThemeStore) {
 }
 
 // ✅ MAIN HOOK (reactive)
-export function useCss() {
+function useCssState() {
     const [store, setStore] = useState<CssThemeStore>(loadCss);
 
     const css = buildVisibleCss(store);
@@ -1860,6 +1863,20 @@ export function useCss() {
         removeTileTheme,
         resetCssDefaultThemes,
     };
+}
+
+type CssContextValue = ReturnType<typeof useCssState>;
+const CssContext = createContext<CssContextValue | null>(null);
+
+export function CssProvider({ children }: { children: ReactNode }) {
+    const value = useCssState();
+    return createElement(CssContext.Provider, { value }, children);
+}
+
+export function useCss() {
+    const value = useContext(CssContext);
+    if (!value) throw new Error("useCss must be used within CssProvider");
+    return value;
 }
 
 // ✅ OPTIONAL: non-react getter (read-only-ish)

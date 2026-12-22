@@ -9,6 +9,7 @@ import Link from "next/link";
 import { BookOpen, ArrowRight, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCss } from "@/lib/css";
+import { PageSkeleton } from "@/components/ui/components";
 
 export default function CoursesPage() {
     const { user, token, loading } = useAuth();
@@ -20,16 +21,6 @@ export default function CoursesPage() {
     const { css } = useCss();
     const style = css.app.courses.page;
 
-    if (loading) {
-        return (
-            <div className={style.loading["ROOT-STYLE"]}>
-                <div className="flex flex-col items-center gap-4">
-                    <div className="h-12 w-12 animate-spin rounded-full border-4 border-slate-600 border-t-emerald-500" />
-                    <p className="text-slate-400">Loading...</p>
-                </div>
-            </div>
-        );
-    }
     useEffect(() => {
         if (loading || !user || !token) return;
 
@@ -63,6 +54,8 @@ export default function CoursesPage() {
         setFilteredCourses(filtered);
     }, [searchQuery, courses]);
 
+    if (loading || isLoading) return <PageSkeleton />;
+
     return (
         <div>
             {/* Search Bar */}
@@ -83,14 +76,7 @@ export default function CoursesPage() {
 
             {/* Main Content */}
             <div className={style.content["ROOT-STYLE"]}>
-                {isLoading ? (
-                    <div className={style.loading["ROOT-STYLE"]}>
-                        <div className="flex flex-col items-center gap-4">
-                            <div className="h-12 w-12 animate-spin rounded-full border-4 border-slate-600 border-t-emerald-500" />
-                            <p className="text-slate-400">Loading courses...</p>
-                        </div>
-                    </div>
-                ) : filteredCourses.length === 0 ? (
+                {filteredCourses.length === 0 ? (
                     <div className={style.loading["ROOT-STYLE"]}>
                         <div className="text-center">
                             <BookOpen className="mx-auto mb-4 h-16 w-16 text-slate-600 opacity-50" />

@@ -4,7 +4,7 @@ import { v4 as uuidv4 } from "uuid";
 import z from "zod";
 import { GET as fetchTimetable } from "@/app/api/timetable/fetch/route";
 import { getTimetableConfig } from "@/lib/firebaseSchema";
-import { StandardTimetable } from "../timetableNormaliser";
+import { isoDateInTimezone, StandardTimetable } from "../timetableNormaliser";
 import { calendarDay, calendarEvent, source, SourceActions, SourceCoverage } from "./types";
 import { rangeFromDates, sourceCoversRange, translateTimetableData } from "./layers";
 
@@ -83,8 +83,7 @@ function enumerateDates(range: SourceCoverage): string[] {
 }
 
 function defaultTimetableRange(): SourceCoverage {
-    const from = new Date();
-    from.setUTCHours(0, 0, 0, 0);
+    const from = new Date(`${isoDateInTimezone()}T00:00:00Z`);
     const start = new Date(from);
     start.setUTCDate(start.getUTCDate() - 7);
     const to = new Date(from);
@@ -101,20 +100,21 @@ async function fetchTimetableRange(userId: string, range: SourceCoverage): Promi
 
     for (let index = 0; index < requestedDates.length; index += 7) {
         const batch = requestedDates.slice(index, index + 7);
-        const request = new NextRequest(
-            new URL(
-                batch.length === 7
-                    ? `/api/timetable/fetch?week=${batch[0]}`
-                    : `/api/timetable/fetch?day=${batch[0]}`,
-                "http://internal.local",
+        const requests =
+            batch.length === 7
+                ? [`/api/timetable/fetch?week=${batch[0]}`]
+                : batch.map((date) => `/api/timetable/fetch?day=${date}`);
+        const responses = await Promise.all(
+            requests.map((path) =>
+                fetchTimetable(
+                    new NextRequest(new URL(path, "http://internal.local"), {
+                        method: "GET",
+                        headers: { "x-schoolm8-uid": userId },
+                    }),
+                ),
             ),
-            {
-                method: "GET",
-                headers: { "x-schoolm8-uid": userId },
-            },
         );
-        const response = await fetchTimetable(request);
-        if (!response.ok) {
+        if (responses.some((response) => !response.ok)) {
             throw new Error(`Failed to load timetable data for ${batch[0]}`);
         }
     }

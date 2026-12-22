@@ -21,3 +21,8 @@ export default async function fetch(...args: Parameters<typeof globalThis.fetch>
 
     return response;
 }
+
+export async function fetchJson<T>(...args: Parameters<typeof globalThis.fetch>): Promise<T> {
+    const response = await fetch(...args);
+    return (await response.json()) as T;
+}

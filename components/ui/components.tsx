@@ -30,6 +30,8 @@ import React, {
 } from "react";
 import { cn } from "@/lib/utils";
 import { useCss } from "@/lib/css";
+import { useComponentStyles } from "@/context/themeContext";
+import { defineComponentStyles } from "@/lib/theme/stylePatch";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
@@ -40,18 +42,38 @@ function rs(node: any): string {
     return node?.["ROOT-STYLE"] ?? "";
 }
 
+const buttonCodeDefaults = defineComponentStyles("Button", {
+    root: "inline-flex items-center justify-center gap-2 whitespace-nowrap font-medium transition-all select-none disabled:pointer-events-none disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] focus-visible:ring-offset-2",
+    primary:
+        "bg-[var(--color-primary)] text-[var(--color-on-primary)] hover:bg-[var(--color-primary-hover)] active:bg-[var(--color-primary-active)] shadow-[var(--shadow-sm)] hover:shadow-[var(--shadow-md)]",
+    secondary:
+        "bg-[var(--color-secondary)] text-[var(--color-on-secondary)] hover:bg-[var(--color-secondary-hover)] shadow-[var(--shadow-sm)]",
+    outline:
+        "border border-[var(--color-border)] bg-transparent text-[var(--color-text-primary)] hover:bg-[var(--color-muted)] hover:border-[var(--color-border-strong)]",
+    ghost: "bg-transparent text-[var(--color-text-secondary)] hover:bg-[var(--color-muted)] hover:text-[var(--color-text-primary)]",
+    danger: "bg-[var(--color-danger)] text-white hover:opacity-90 active:opacity-80 shadow-[var(--shadow-sm)]",
+    success: "bg-[var(--color-success)] text-white hover:opacity-90 active:opacity-80 shadow-[var(--shadow-sm)]",
+    link: "bg-transparent text-[var(--color-primary)] underline-offset-4 hover:underline p-0 h-auto",
+});
+
+const cardCodeDefaults = defineComponentStyles("Card", {
+    root: "rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface-raised)] shadow-[var(--shadow-sm)]",
+    rootHoverable:
+        "rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface-raised)] shadow-[var(--shadow-sm)] transition-[transform,box-shadow,border-color] duration-[var(--duration-base)] hover:-translate-y-0.5 hover:border-[var(--color-border-strong)] hover:shadow-[var(--shadow-md)]",
+    rootFlat:
+        "rounded-[var(--radius-lg)] border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)]",
+});
+
+const badgeCodeDefaults = defineComponentStyles("Badge", {
+    root: "inline-flex items-center gap-1.5 px-2 py-0.5 text-xs font-medium rounded-[var(--radius-sm)]",
+});
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Button
 // ─────────────────────────────────────────────────────────────────────────────
 
 export type ButtonVariant =
-    | "primary"
-    | "secondary"
-    | "outline"
-    | "ghost"
-    | "danger"
-    | "success"
-    | "link";
+    "primary" | "secondary" | "outline" | "ghost" | "danger" | "success" | "link";
 
 export type ButtonSize = "xs" | "sm" | "md" | "lg" | "xl" | "w-full";
 
@@ -82,6 +104,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     ) => {
         const { css } = useCss();
         const b = css.components?.base?.button ?? {};
+        const patched = useComponentStyles("Button", buttonCodeDefaults);
 
         const sizeKey = iconOnly
             ? size === "w-full"
@@ -97,7 +120,14 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
             <button
                 ref={ref}
                 disabled={disabled || loading}
-                className={cn(rs(b.root), rs(b[variant]), rs(b[sizeKey]), className)}
+                className={cn(
+                    patched.root,
+                    rs(b.root),
+                    patched[variant],
+                    rs(b[variant]),
+                    rs(b[sizeKey]),
+                    className,
+                )}
                 {...props}
             >
                 {loading ? (
@@ -470,12 +500,17 @@ export const Card = forwardRef<HTMLDivElement, CardProps>(
     ({ variant = "default", noPadding, className, children, ...props }, ref) => {
         const { css } = useCss();
         const c = css.components?.base?.card ?? {};
+        const patched = useComponentStyles("Card", cardCodeDefaults);
 
         const rootKey =
             variant === "hoverable" ? "rootHoverable" : variant === "flat" ? "rootFlat" : "root";
 
         return (
-            <div ref={ref} className={cn(rs(c[rootKey]), className)} {...props}>
+            <div
+                ref={ref}
+                className={cn(patched[rootKey], rs(c[rootKey]), noPadding ? "p-0" : "", className)}
+                {...props}
+            >
                 {children}
             </div>
         );
@@ -543,13 +578,7 @@ export function CardFooter({ className, children, ...props }: HTMLAttributes<HTM
 // ─────────────────────────────────────────────────────────────────────────────
 
 export type BadgeVariant =
-    | "default"
-    | "primary"
-    | "success"
-    | "warning"
-    | "danger"
-    | "info"
-    | "outline";
+    "default" | "primary" | "success" | "warning" | "danger" | "info" | "outline";
 
 export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
     variant?: BadgeVariant;
@@ -567,10 +596,11 @@ export function Badge({
 }: BadgeProps) {
     const { css } = useCss();
     const b = css.components?.base?.badge ?? {};
+    const patched = useComponentStyles("Badge", badgeCodeDefaults);
 
     return (
         <span
-            className={cn(rs(b.root), rs(b[variant]), pill ? rs(b.pill) : "", className)}
+            className={cn(patched.root, rs(b.root), rs(b[variant]), pill ? rs(b.pill) : "", className)}
             {...props}
         >
             {dot && <span className={rs(b.dot)} aria-hidden />}
@@ -828,6 +858,85 @@ export function Skeleton({
             style={{ width, height, ...style }}
             {...props}
         />
+    );
+}
+
+export function PageSkeleton({
+    variant = "standard",
+}: {
+    variant?: "standard" | "calendar" | "list" | "editor";
+}) {
+    return (
+        <div
+            role="status"
+            aria-label="Loading page content"
+            aria-busy="true"
+            className="mx-auto min-h-screen w-full max-w-7xl space-y-6 p-4 sm:p-6"
+        >
+            <header className="space-y-3" aria-hidden="true">
+                <Skeleton variant="text" width={112} height={12} />
+                <Skeleton variant="text" width="36%" height={34} />
+                <Skeleton variant="text" width="58%" height={16} />
+            </header>
+            {variant === "calendar" ? (
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
+                    {Array.from({ length: 7 }, (_, index) => (
+                        <div
+                            key={index}
+                            className="min-h-48 space-y-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-raised)] p-3"
+                            aria-hidden="true"
+                        >
+                            <Skeleton variant="text" width="65%" height={18} />
+                            <Skeleton variant="text" width="42%" height={14} />
+                            <Skeleton variant="block" height={52} className="rounded-md" />
+                            <Skeleton variant="block" height={52} className="rounded-md" />
+                        </div>
+                    ))}
+                </div>
+            ) : variant === "list" ? (
+                <div className="space-y-3" aria-hidden="true">
+                    {Array.from({ length: 5 }, (_, index) => (
+                        <div
+                            key={index}
+                            className="flex items-center justify-between gap-4 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface-raised)] p-4"
+                        >
+                            <div className="flex-1 space-y-2">
+                                <Skeleton variant="text" width="45%" height={18} />
+                                <Skeleton variant="text" width="68%" height={14} />
+                            </div>
+                            <Skeleton variant="button" width={88} />
+                        </div>
+                    ))}
+                </div>
+            ) : variant === "editor" ? (
+                <div className="grid gap-6 lg:grid-cols-[260px_1fr]" aria-hidden="true">
+                    <div className="space-y-3 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface-raised)] p-4">
+                        <Skeleton variant="text" width="60%" height={18} />
+                        <Skeleton variant="block" height={36} />
+                        <Skeleton variant="block" height={36} />
+                        <Skeleton variant="block" height={36} />
+                    </div>
+                    <div className="min-h-96 space-y-4 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface-raised)] p-6">
+                        <Skeleton variant="text" width="40%" height={28} />
+                        <Skeleton variant="text" lines={4} />
+                        <Skeleton variant="block" height={180} />
+                    </div>
+                </div>
+            ) : (
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-hidden="true">
+                    {Array.from({ length: 6 }, (_, index) => (
+                        <div
+                            key={index}
+                            className="space-y-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-raised)] p-4"
+                        >
+                            <Skeleton variant="text" width="58%" height={20} />
+                            <Skeleton variant="text" lines={2} />
+                            <Skeleton variant="button" width={104} />
+                        </div>
+                    ))}
+                </div>
+            )}
+        </div>
     );
 }
 
@@ -1289,7 +1398,9 @@ export function DropdownMenu({ trigger, items, align = "left", className }: Drop
 
     return (
         <div ref={ref} className="relative inline-flex w-full">
-            <div onClick={() => setOpen((p) => !p)} className="w-full">{trigger}</div>
+            <div onClick={() => setOpen((p) => !p)} className="w-full">
+                {trigger}
+            </div>
             {open && (
                 <div
                     className={cn(

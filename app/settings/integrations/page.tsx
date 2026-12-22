@@ -13,7 +13,7 @@ import {
     Modal,
     Alert,
     Select,
-    Spinner,
+    Skeleton,
 } from "@/components/ui/components";
 import { useEffect, useState } from "react";
 import { toast } from "react-toastify";
@@ -715,8 +715,9 @@ export default function IntegrationsPage() {
                 </Text>
 
                 {lmsLoading ? (
-                    <div className="flex justify-center py-6">
-                        <Spinner />
+                    <div className="space-y-2 py-2">
+                        <Skeleton variant="block" height={56} className="rounded-lg" />
+                        <Skeleton variant="block" height={56} className="rounded-lg" />
                     </div>
                 ) : (
                     <div className="space-y-1">
@@ -763,8 +764,9 @@ export default function IntegrationsPage() {
                 </Text>
 
                 {timetableLoading ? (
-                    <div className="flex justify-center py-6">
-                        <Spinner />
+                    <div className="space-y-2 py-2">
+                        <Skeleton variant="block" height={56} className="rounded-lg" />
+                        <Skeleton variant="block" height={56} className="rounded-lg" />
                     </div>
                 ) : (
                     <div className="space-y-1">

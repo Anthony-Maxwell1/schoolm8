@@ -1,6 +1,6 @@
 "use client";
 
-import { Text } from "@/components/ui/components";
+import { PageSkeleton, Text } from "@/components/ui/components";
 import { useAuth } from "@/context/authContext";
 import { useEffect, useState } from "react";
 
@@ -27,11 +27,7 @@ export default function AlternativeDashboard() {
     // }, [user, token, loading]);
 
     if (loading || !user || !token) {
-        return (
-            <div className="p-16">
-                <Text variant="h2">Loading...</Text>
-            </div>
-        );
+        return <PageSkeleton />;
     }
 
     return (

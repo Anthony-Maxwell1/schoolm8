@@ -39,11 +39,12 @@ export async function POST(req: NextRequest) {
         const res = NextResponse.json({ status: "ok" });
         res.cookies.set(SESSION_COOKIE_NAME, sessionCookie, {
             httpOnly: true,
-            secure: true,
+            secure: process.env.NODE_ENV === "production",
             sameSite: "lax",
             path: "/",
             maxAge: SESSION_EXPIRES_IN_MS / 1000,
         });
+        res.headers.set("Cache-Control", "no-store, max-age=0");
         return res;
     } catch (err) {
         console.error("Failed to create session cookie:", err);
@@ -54,5 +55,6 @@ export async function POST(req: NextRequest) {
 export async function DELETE() {
     const res = NextResponse.json({ status: "ok" });
     res.cookies.set(SESSION_COOKIE_NAME, "", { path: "/", maxAge: 0 });
+    res.headers.set("Cache-Control", "no-store, max-age=0");
     return res;
 }

@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { FileText, Calendar, CheckCircle, Circle } from "lucide-react";
 import { useCss } from "@/lib/css";
+import { PageSkeleton } from "@/components/ui/components";
 
 export default function Assignments() {
     const { user, loading: authLoading } = useAuth();
@@ -57,14 +58,7 @@ export default function Assignments() {
     });
 
     if (authLoading) {
-        return (
-            <div className={style.loading["ROOT-STYLE"]}>
-                <div className="flex flex-col items-center gap-4">
-                    <div className="h-12 w-12 animate-spin rounded-full border-4 border-slate-600 border-t-emerald-500" />
-                    <p className="text-slate-400">Loading...</p>
-                </div>
-            </div>
-        );
+        return <PageSkeleton />;
     }
 
     return (
@@ -113,12 +107,7 @@ export default function Assignments() {
             {/* Content */}
             <div className={style.content["ROOT-STYLE"]}>
                 {fetching ? (
-                    <div className={style.loading["ROOT-STYLE"]}>
-                        <div className="flex flex-col items-center gap-4">
-                            <div className="h-12 w-12 animate-spin rounded-full border-4 border-slate-600 border-t-emerald-500" />
-                            <p className="text-slate-400">Loading assignments...</p>
-                        </div>
-                    </div>
+                    <PageSkeleton />
                 ) : assignments.length === 0 ? (
                     <div className={style.loading["ROOT-STYLE"]}>
                         <div className="text-center">

@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
 import { useAuth } from "@/context/authContext";
-import { Button } from "@/components/ui/components";
+import { Button, PageSkeleton } from "@/components/ui/components";
 import { getClientErrorMessage, getResponseError } from "@/lib/client/errors";
 import { formatDateTime } from "@/lib/client/date";
 
@@ -121,7 +121,7 @@ export default function AgentWorkspacePage() {
             setDeleting(false);
         }
     };
-    if (loading) return <main className="p-6">Loading...</main>;
+    if (loading) return <PageSkeleton variant="editor" />;
     if (!token) return <main className="p-6">Sign in to open this agent.</main>;
     return (
         <main className="mx-auto max-w-3xl px-6 py-8 text-sm">

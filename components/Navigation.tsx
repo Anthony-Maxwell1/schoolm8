@@ -5,36 +5,70 @@ import { useNavigation } from "@/context/navigationContext";
 import {
     BookOpenText,
     ChevronDown,
-    ChevronLeft,
     ChevronRight,
+    LayoutGrid,
     Menu,
     MessageCircle,
+    X,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
 import { useCss } from "@/lib/css";
 import { cn } from "@/lib/utils";
+import type { DesktopNavigationLayout, MobileNavigationLayout } from "@/lib/theme/tokens";
 import * as Sentry from "@sentry/nextjs";
 import { Button, Divider } from "./ui/components";
 import Icon from "./ui/icon";
 import { toast } from "react-toastify";
 
+function subscribeHydration(): () => undefined {
+    return () => undefined;
+}
+
+function getHydratedSnapshot(): boolean {
+    return true;
+}
+
+function getServerHydratedSnapshot(): boolean {
+    return false;
+}
+
 // Icon mapping - you can expand this with more icons
 
-export const Navigation = ({ children }: { children: React.ReactNode }) => {
+export type NavigationPreviewConfig = {
+    device: "desktop" | "mobile";
+    desktopLayout: DesktopNavigationLayout;
+    mobileLayout: MobileNavigationLayout;
+    initialOpen?: boolean;
+};
+
+export const Navigation = ({
+    children,
+    preview,
+}: {
+    children: React.ReactNode;
+    preview?: NavigationPreviewConfig;
+}) => {
     const { items, sidebarCollapsed, setSidebarCollapsed, ICON_MAP, sidebarHideable } =
         useNavigation();
     const [sidebarHidden, setSidebarHidden] = useState(false);
+    const [mobileNavOpen, setMobileNavOpen] = useState(Boolean(preview?.initialOpen));
     const pathname = usePathname();
     const { css } = useCss();
 
     const navigationCss = css.components.Navigation;
+    const isPreview = Boolean(preview);
+    const effectiveCollapsed = isPreview ? false : sidebarCollapsed;
 
     const visibleItems = items.filter((item) => item.visible);
 
-    const isActive = (href: string) => pathname === href;
+    const isActive = (href: string) => (isPreview ? href === "/dashboard" : pathname === href);
 
-    const [hydrated, setHydrated] = useState(false);
+    const hydrated = useSyncExternalStore(
+        subscribeHydration,
+        getHydratedSnapshot,
+        getServerHydratedSnapshot,
+    );
 
     const [collapsedItems, setCollapsedItems] = useState<Record<string, boolean>>(() => {
         if (typeof window === "undefined") return {};
@@ -50,7 +84,7 @@ export const Navigation = ({ children }: { children: React.ReactNode }) => {
     const asideRef = useRef<HTMLElement | null>(null);
 
     useEffect(() => {
-        if (!sidebarHideable) return;
+        if (isPreview || !sidebarHideable) return;
 
         let hideTimeout: ReturnType<typeof setTimeout> | null = null;
         let showTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -118,11 +152,12 @@ export const Navigation = ({ children }: { children: React.ReactNode }) => {
     const [feedback, setFeedback] = useState<ReturnType<typeof Sentry.getFeedback> | null>(null); // Sentry
     // Read `getFeedback` on the client only, to avoid hydration errors during server rendering
     useEffect(() => {
+        if (isPreview) return;
         async function getFeedback() {
             setFeedback(Sentry.getFeedback());
         }
         getFeedback();
-    }, []);
+    }, [isPreview]);
 
     const buttonRef = useRef<HTMLButtonElement | null>(null);
     useEffect(() => {
@@ -130,63 +165,92 @@ export const Navigation = ({ children }: { children: React.ReactNode }) => {
             const unsubscribe = feedback.attachTo(buttonRef.current);
             return unsubscribe;
         }
-        return () => { };
+        return () => {};
     }, [feedback]);
-
-    useEffect(() => {
-        setHydrated(true);
-    }, []);
 
     useEffect(() => {
         localStorage.setItem("collapsedItems", JSON.stringify(collapsedItems));
         localStorage.setItem("hiddenMap", JSON.stringify(hiddenMap));
     }, [collapsedItems, hiddenMap]);
 
-    if (!hydrated) return null; // Prevent hydration mismatch
+    if (!hydrated && !isPreview) return null; // Prevent hydration mismatch
 
     if (
-        pathname.startsWith("/docs") ||
-        pathname.startsWith("/onboarding") ||
-        pathname.startsWith("/auth") || 
-        pathname.startsWith("/developers")
+        !isPreview &&
+        (pathname.startsWith("/docs") ||
+            pathname.startsWith("/onboarding") ||
+            pathname.startsWith("/auth") ||
+            pathname.startsWith("/developers"))
     ) {
         return <>{children}</>;
     }
 
+    const ContentWrapper = isPreview ? "div" : "main";
+
     return (
-        <div>
+        <div
+            className={cn(
+                "app-navigation-root",
+                isPreview && "app-navigation-preview relative h-full w-full overflow-hidden",
+            )}
+            data-preview-device={preview?.device}
+            data-preview-desktop={preview?.desktopLayout}
+            data-preview-mobile={preview?.mobileLayout}
+        >
             <aside
                 className={cn(
+                    "app-navigation-sidebar",
                     navigationCss.main["ROOT-STYLE"],
-                    sidebarCollapsed
+                    effectiveCollapsed
                         ? navigationCss.main["sidebarCollapsed-style"]
                         : navigationCss.main["sidebarExpanded-style"],
-                    sidebarHideable && sidebarHidden
+                    !isPreview && sidebarHideable && sidebarHidden
                         ? navigationCss.main["sidebarHidden-style"]
                         : "",
                 )}
+                data-mobile-open={mobileNavOpen}
                 ref={asideRef}
+                onClick={(event) => {
+                    if (event.target instanceof Element && event.target.closest("a")) {
+                        if (isPreview) event.preventDefault();
+                        setMobileNavOpen(false);
+                    }
+                }}
             >
                 {/* Logo */}
                 <div className={navigationCss.main.branding["ROOT-STYLE"]}>
-                    {!sidebarCollapsed && (
+                    {!effectiveCollapsed && (
                         <h3 className={navigationCss.main.branding.logotext["ROOT-STYLE"]}>
                             {navigationCss.main.branding.logotext.CONTENT}
                         </h3>
                     )}
-                    <Button onClick={() => setSidebarCollapsed(!sidebarCollapsed)} title={sidebarCollapsed ? "Expand" : "Collapse"} iconOnly={true} variant="ghost" leftIcon={sidebarCollapsed ? (
-                        <Icon
-                            icon="ChevronRight"
-                            color="--color-on-secondary"
-                        />
-                    ) : (
-                        <Icon
-                            icon="ChevronLeft"
-                            color="--color-on-secondary"
-                        />
-                    )}>
-
-                    </Button>
+                    {!isPreview && (
+                        <Button
+                            className="app-navigation-collapse-toggle"
+                            onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+                            title={sidebarCollapsed ? "Expand" : "Collapse"}
+                            iconOnly={true}
+                            variant="ghost"
+                            leftIcon={
+                                sidebarCollapsed ? (
+                                    <Icon icon="ChevronRight" color="--color-on-secondary" />
+                                ) : (
+                                    <Icon icon="ChevronLeft" color="--color-on-secondary" />
+                                )
+                            }
+                        ></Button>
+                    )}
+                    <Button
+                        type="button"
+                        className="app-mobile-nav-close"
+                        variant="ghost"
+                        size="sm"
+                        iconOnly
+                        leftIcon={<X className="h-4 w-4" />}
+                        aria-label="Close navigation"
+                        title="Close navigation"
+                        onClick={() => setMobileNavOpen(false)}
+                    />
 
                     {/* <button
                         onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
@@ -219,13 +283,11 @@ export const Navigation = ({ children }: { children: React.ReactNode }) => {
                 </div>
                 <Divider />
 
-
                 {/* Navigation Items */}
                 <nav className={navigationCss.main.items["ROOT-STYLE"]}>
                     {visibleItems.map((item) => {
                         const IconComponent =
-                            (item.icon && ICON_MAP[item.icon]) ||
-                            require("lucide-react").LayoutGrid;
+                            (item.icon && ICON_MAP[item.icon]) || LayoutGrid;
 
                         const active = isActive(item.href);
                         const isCollapsed = collapsedItems[item.id] ?? item.collapsed ?? false;
@@ -236,7 +298,7 @@ export const Navigation = ({ children }: { children: React.ReactNode }) => {
                                     key={item.id}
                                     className={
                                         navigationCss.main.items.itemwithchildren.wrapper[
-                                        "ROOT-STYLE"
+                                            "ROOT-STYLE"
                                         ]
                                     }
                                 >
@@ -246,31 +308,31 @@ export const Navigation = ({ children }: { children: React.ReactNode }) => {
                                             navigationCss.main.items.itemwithchildren["ROOT-STYLE"],
                                             active
                                                 ? navigationCss.main.items.itemwithchildren[
-                                                "active-style"
-                                                ]
+                                                      "active-style"
+                                                  ]
                                                 : navigationCss.main.items.itemwithchildren[
-                                                "inactive-style"
-                                                ],
+                                                      "inactive-style"
+                                                  ],
                                             sidebarCollapsed
                                                 ? navigationCss.main.items.itemwithchildren[
-                                                "sidebarCollapsed-style"
-                                                ]
+                                                      "sidebarCollapsed-style"
+                                                  ]
                                                 : navigationCss.main.items.itemwithchildren[
-                                                "sidebarExpanded-style"
-                                                ],
+                                                      "sidebarExpanded-style"
+                                                  ],
                                         )}
                                         title={item.label}
                                     >
                                         <IconComponent
                                             className={cn(
                                                 navigationCss.main.items.itemwithchildren.icon[
-                                                "ROOT-STYLE"
+                                                    "ROOT-STYLE"
                                                 ],
                                                 sidebarCollapsed
                                                     ? navigationCss.main.items.itemwithchildren
-                                                        .icon["sidebarCollapsed-style"]
+                                                          .icon["sidebarCollapsed-style"]
                                                     : navigationCss.main.items.itemwithchildren
-                                                        .icon["sidebarExpanded-style"],
+                                                          .icon["sidebarExpanded-style"],
                                             )}
                                         />
 
@@ -278,7 +340,7 @@ export const Navigation = ({ children }: { children: React.ReactNode }) => {
                                             <span
                                                 className={
                                                     navigationCss.main.items.itemwithchildren.label[
-                                                    "ROOT-STYLE"
+                                                        "ROOT-STYLE"
                                                     ]
                                                 }
                                             >
@@ -319,7 +381,7 @@ export const Navigation = ({ children }: { children: React.ReactNode }) => {
                                                         className={
                                                             navigationCss.main.items
                                                                 .itemwithchildren.collapse.icon[
-                                                            "ROOT-STYLE"
+                                                                "ROOT-STYLE"
                                                             ]
                                                         }
                                                     />
@@ -328,7 +390,7 @@ export const Navigation = ({ children }: { children: React.ReactNode }) => {
                                                         className={
                                                             navigationCss.main.items
                                                                 .itemwithchildren.collapse.icon[
-                                                            "ROOT-STYLE"
+                                                                "ROOT-STYLE"
                                                             ]
                                                         }
                                                     />
@@ -353,9 +415,9 @@ export const Navigation = ({ children }: { children: React.ReactNode }) => {
                                                     .wrapper["ROOT-STYLE"],
                                                 isCollapsed
                                                     ? navigationCss.main.items.itemwithchildren
-                                                        .children.wrapper["collapsed-style"]
+                                                          .children.wrapper["collapsed-style"]
                                                     : navigationCss.main.items.itemwithchildren
-                                                        .children.wrapper["expanded-style"],
+                                                          .children.wrapper["expanded-style"],
                                             )}
                                             style={{
                                                 display: hiddenMap[item.id] ? "none" : undefined,
@@ -364,7 +426,7 @@ export const Navigation = ({ children }: { children: React.ReactNode }) => {
                                             {item.children.map((child) => {
                                                 const ChildIcon =
                                                     (child.icon && ICON_MAP[child.icon]) ||
-                                                    require("lucide-react").LayoutGrid;
+                                                    LayoutGrid;
 
                                                 const childActive = isActive(child.href);
 
@@ -375,26 +437,26 @@ export const Navigation = ({ children }: { children: React.ReactNode }) => {
                                                         className={cn(
                                                             navigationCss.main.items
                                                                 .itemwithchildren.children[
-                                                            "ROOT-STYLE"
+                                                                "ROOT-STYLE"
                                                             ],
                                                             childActive
                                                                 ? navigationCss.main.items
-                                                                    .itemwithchildren.children[
-                                                                "active-style"
-                                                                ]
+                                                                      .itemwithchildren.children[
+                                                                      "active-style"
+                                                                  ]
                                                                 : navigationCss.main.items
-                                                                    .itemwithchildren.children[
-                                                                "inactive-style"
-                                                                ],
+                                                                      .itemwithchildren.children[
+                                                                      "inactive-style"
+                                                                  ],
                                                             sidebarCollapsed
                                                                 ? navigationCss.main.items
-                                                                    .itemwithchildren.children[
-                                                                "sidebarCollapsed-style"
-                                                                ]
+                                                                      .itemwithchildren.children[
+                                                                      "sidebarCollapsed-style"
+                                                                  ]
                                                                 : navigationCss.main.items
-                                                                    .itemwithchildren.children[
-                                                                "sidebarExpanded-style"
-                                                                ],
+                                                                      .itemwithchildren.children[
+                                                                      "sidebarExpanded-style"
+                                                                  ],
                                                         )}
                                                         title={child.label}
                                                     >
@@ -402,19 +464,19 @@ export const Navigation = ({ children }: { children: React.ReactNode }) => {
                                                             className={cn(
                                                                 navigationCss.main.items
                                                                     .itemwithchildren.children.icon[
-                                                                "ROOT-STYLE"
+                                                                    "ROOT-STYLE"
                                                                 ],
                                                                 sidebarCollapsed
                                                                     ? navigationCss.main.items
-                                                                        .itemwithchildren.children
-                                                                        .icon[
-                                                                    "sidebarCollapsed-style"
-                                                                    ]
+                                                                          .itemwithchildren.children
+                                                                          .icon[
+                                                                          "sidebarCollapsed-style"
+                                                                      ]
                                                                     : navigationCss.main.items
-                                                                        .itemwithchildren.children
-                                                                        .icon[
-                                                                    "sidebarExpanded-style"
-                                                                    ],
+                                                                          .itemwithchildren.children
+                                                                          .icon[
+                                                                          "sidebarExpanded-style"
+                                                                      ],
                                                             )}
                                                         />
                                                         {!sidebarCollapsed && (
@@ -457,11 +519,11 @@ export const Navigation = ({ children }: { children: React.ReactNode }) => {
                                         navigationCss.main.items.item.icon["ROOT-STYLE"],
                                         sidebarCollapsed
                                             ? navigationCss.main.items.item.icon[
-                                            "sidebarCollapsed-style"
-                                            ]
+                                                  "sidebarCollapsed-style"
+                                              ]
                                             : navigationCss.main.items.item.icon[
-                                            "sidebarExpanded-style"
-                                            ],
+                                                  "sidebarExpanded-style"
+                                              ],
                                     )}
                                 />
                                 {!sidebarCollapsed && (
@@ -500,11 +562,11 @@ export const Navigation = ({ children }: { children: React.ReactNode }) => {
                                     : navigationCss.main.bottomnav.settings.inner["inactive-style"],
                                 sidebarCollapsed
                                     ? navigationCss.main.bottomnav.settings.inner[
-                                    "sidebarCollapsed-style"
-                                    ]
+                                          "sidebarCollapsed-style"
+                                      ]
                                     : navigationCss.main.bottomnav.settings.inner[
-                                    "sidebarExpanded-style"
-                                    ],
+                                          "sidebarExpanded-style"
+                                      ],
                             )}
                         >
                             <Menu
@@ -522,7 +584,7 @@ export const Navigation = ({ children }: { children: React.ReactNode }) => {
                                 <span
                                     className={
                                         navigationCss.main.bottomnav.settings.inner.icon.active[
-                                        "ROOT-STYLE"
+                                            "ROOT-STYLE"
                                         ]
                                     }
                                 />
@@ -548,11 +610,11 @@ export const Navigation = ({ children }: { children: React.ReactNode }) => {
                                     : navigationCss.main.bottomnav.docs.inner["inactive-style"],
                                 sidebarCollapsed
                                     ? navigationCss.main.bottomnav.docs.inner[
-                                    "sidebarCollapsed-style"
-                                    ]
+                                          "sidebarCollapsed-style"
+                                      ]
                                     : navigationCss.main.bottomnav.docs.inner[
-                                    "sidebarExpanded-style"
-                                    ],
+                                          "sidebarExpanded-style"
+                                      ],
                             )}
                         >
                             <BookOpenText
@@ -565,7 +627,7 @@ export const Navigation = ({ children }: { children: React.ReactNode }) => {
                                 <span
                                     className={
                                         navigationCss.main.bottomnav.docs.inner.icon.active[
-                                        "ROOT-STYLE"
+                                            "ROOT-STYLE"
                                         ]
                                     }
                                 />
@@ -590,18 +652,23 @@ export const Navigation = ({ children }: { children: React.ReactNode }) => {
                                     : navigationCss.main.bottomnav.feedback.inner["inactive-style"],
                                 sidebarCollapsed
                                     ? navigationCss.main.bottomnav.feedback.inner[
-                                    "sidebarCollapsed-style"
-                                    ]
+                                          "sidebarCollapsed-style"
+                                      ]
                                     : navigationCss.main.bottomnav.feedback.inner[
-                                    "sidebarExpanded-style"
-                                    ],
+                                          "sidebarExpanded-style"
+                                      ],
                             )}
-                            onClick={() => toast.info("This is a bug report form, not a feature suggestion form! Email anthony@thatdev.org for that instead.", {
-                                closeOnClick: true,
-                                closeButton: true,
-                                draggable: true,
-                                type: "info"
-                            })}
+                            onClick={() =>
+                                toast.info(
+                                    "This is a bug report form, not a feature suggestion form! Email anthony@thatdev.org for that instead.",
+                                    {
+                                        closeOnClick: true,
+                                        closeButton: true,
+                                        draggable: true,
+                                        type: "info",
+                                    },
+                                )
+                            }
                         >
                             <MessageCircle
                                 className={
@@ -613,7 +680,7 @@ export const Navigation = ({ children }: { children: React.ReactNode }) => {
                                 <span
                                     className={
                                         navigationCss.main.bottomnav.feedback.inner.icon.active[
-                                        "ROOT-STYLE"
+                                            "ROOT-STYLE"
                                         ]
                                     }
                                 />
@@ -622,18 +689,42 @@ export const Navigation = ({ children }: { children: React.ReactNode }) => {
                     </div>
                 </div>
             </aside>
-            <main
+            <ContentWrapper
                 className={cn(
+                    "app-navigation-content min-w-0",
+                    isPreview && "h-full w-full overflow-auto",
                     navigationCss.contents["ROOT-STYLE"],
-                    sidebarCollapsed
+                    effectiveCollapsed
                         ? navigationCss.contents["sidebarCollapsed-style"]
                         : navigationCss.contents["sidebarExpanded-style"],
-                    sidebarHidden ? navigationCss.contents["sidebarHidden-style"] : "",
-                    sidebarHideable ? navigationCss.contents["sidebarHideable-style"] : "",
+                    !isPreview && sidebarHidden ? navigationCss.contents["sidebarHidden-style"] : "",
+                    !isPreview && sidebarHideable
+                        ? navigationCss.contents["sidebarHideable-style"]
+                        : "",
                 )}
             >
+                {mobileNavOpen && (
+                    <button
+                        type="button"
+                        className="app-mobile-nav-backdrop"
+                        aria-label="Close navigation"
+                        onClick={() => setMobileNavOpen(false)}
+                    />
+                )}
+                <Button
+                    type="button"
+                    className="app-mobile-nav-toggle"
+                    variant="secondary"
+                    size="sm"
+                    iconOnly
+                    leftIcon={<Menu className="h-4 w-4" />}
+                    aria-label="Open navigation"
+                    aria-expanded={mobileNavOpen}
+                    title="Open navigation"
+                    onClick={() => setMobileNavOpen(true)}
+                />
                 {children}
-            </main>
+            </ContentWrapper>
         </div>
     );
 };

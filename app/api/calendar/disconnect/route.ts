@@ -3,16 +3,15 @@
  */
 
 import { NextResponse } from "next/server";
-import { authenticate, isAuthError } from "@/lib/ai/auth";
+import { getUid } from "@/lib/access/auth";
 import { disconnectCalendar } from "@/lib/googleCalendar";
 
 export const runtime = "nodejs";
 
 export async function POST(req: Request) {
-    const authResult = await authenticate(req);
-    if (isAuthError(authResult)) return authResult.error;
+    const userId = getUid(req);
     try {
-        await disconnectCalendar(authResult.uid);
+        await disconnectCalendar(userId);
         return NextResponse.json({ connected: false, message: "Google Calendar disconnected." });
     } catch (err) {
         return NextResponse.json(

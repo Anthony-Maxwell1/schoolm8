@@ -3,6 +3,13 @@
 import { useAuth } from "@/context/authContext";
 import { useEffect, useState } from "react";
 import { StandardTimetable, StandardEvent, getWeekDates } from "@/lib/timetableNormaliser";
+import { isoDate } from "@/lib/client/date";
+import {
+    fetchTimetableDay,
+    getCachedTimetableWeek,
+    preloadImportantTimetableData,
+    preloadTimetableDates,
+} from "@/lib/client/timetable";
 import {
     Clock,
     Calendar,
@@ -13,7 +20,6 @@ import {
     MapPin,
     Users,
 } from "lucide-react";
-import { useCss } from "@/lib/css";
 import { formatDate, formatTime } from "@/lib/client/date";
 import {
     Button,
@@ -24,14 +30,14 @@ import {
     Alert,
     EmptyState,
     Text,
-    Spinner,
+    PageSkeleton,
 } from "@/components/ui/components";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Event type → badge variant
 // ─────────────────────────────────────────────────────────────────────────────
 
-type EventType = NonNullable<StandardEvent["extra"]>["type"];
+type EventType = NonNullable<NonNullable<StandardEvent["extra"]>["type"]>;
 
 const EVENT_BADGE: Record<
     EventType,
@@ -54,7 +60,6 @@ function EventCard({
     event: StandardEvent & { date: string };
     showDate?: boolean;
 }) {
-    console.log(event);
     const badge = EVENT_BADGE[event.extra?.type ?? "other"] ?? EVENT_BADGE.other;
 
     return (
@@ -194,50 +199,65 @@ export default function TimetablePage() {
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
 
-    const { css } = useCss();
-    const style = css.app.timetable.page;
-
     useEffect(() => {
         if (loading || !user || !token) return;
 
-        setIsLoading(true);
-        setError(null);
+        let active = true;
+        const selectedIso = isoDate(selectedDate);
+        const weekDates = getWeekDates(selectedIso);
+        const cachedWeek = getCachedTimetableWeek(selectedIso, token);
 
-        const currentDate = selectedDate.toISOString().split("T")[0];
-        const weekDates = getWeekDates(currentDate);
+        if (cachedWeek) {
+            void Promise.resolve(cachedWeek).then((days) => {
+                if (!active) return;
+                setTimetableData(days);
+                setIsLoading(false);
+            });
+            void preloadImportantTimetableData(token, selectedIso);
+            return () => {
+                active = false;
+            };
+        }
 
-        Promise.all(
-            weekDates.map((date) =>
-                fetch(`/api/timetable/fetch?day=${date}`, {
-                    method: "GET",
-                    headers: {
-                        Authorization: `Bearer ${token}`,
-                        "Content-Type": "application/json",
-                    },
-                })
-                    .then((res) => res.json())
-                    .then((data) => data.timetable || null),
-            ),
-        )
-            .then((results) => setTimetableData(results.filter(Boolean)))
+        // Load the selected/current day FIRST for instant paint, then preload week + adjacent weeks concurrently
+        fetchTimetableDay(selectedIso, token)
+            .then((day) => {
+                if (active) {
+                    setTimetableData(day ? [day] : []);
+                    setIsLoading(false);
+                }
+                const remaining = weekDates.filter((date) => date !== selectedIso);
+                return preloadTimetableDates(remaining, token);
+            })
+            .then((days) => {
+                if (!active) return;
+                if (days.length) {
+                    setTimetableData((current) => {
+                        const byDate = new Map(current.map((day) => [day.date, day]));
+                        for (const day of days) byDate.set(day.date, day);
+                        return [...byDate.values()].sort((left, right) =>
+                            left.date.localeCompare(right.date),
+                        );
+                    });
+                }
+                void preloadImportantTimetableData(token, selectedIso);
+            })
             .catch((err) => {
                 console.error("Failed to fetch timetable:", err);
-                setError("Failed to load timetable. Please try again.");
+                if (active) setError("Failed to load timetable. Please try again.");
             })
-            .then(() => console.log("Fetched timetable data:", timetableData)) // Debug log to check fetched data
-            .finally(() => setIsLoading(false));
+            .finally(() => {
+                if (active) setIsLoading(false);
+            });
+
+        return () => {
+            active = false;
+        };
     }, [user, token, loading, selectedDate]);
 
     // ── Access guards ─────────────────────────────────────────────────────
     if (loading) {
-        return (
-            <div className="flex min-h-screen items-center justify-center bg-[var(--color-surface)]">
-                <div className="flex flex-col items-center gap-4">
-                    <Spinner />
-                    <Text variant="bodySm">Loading…</Text>
-                </div>
-            </div>
-        );
+        return <PageSkeleton variant="calendar" />;
     }
 
     // ── Derived data ──────────────────────────────────────────────────────
@@ -251,8 +271,8 @@ export default function TimetablePage() {
             const matchesSearch =
                 q === "" ||
                 e.title.toLowerCase().includes(q) ||
-                e.room?.toLowerCase().includes(q) ||
-                e.teacher?.toLowerCase().includes(q);
+                e.extra?.room?.toLowerCase().includes(q) ||
+                e.extra?.teacher?.toLowerCase().includes(q);
             return matchesType && matchesSearch;
         });
 
@@ -263,6 +283,15 @@ export default function TimetablePage() {
     const changeWeek = (direction: "prev" | "next") => {
         const d = new Date(selectedDate);
         d.setDate(d.getDate() + (direction === "next" ? 7 : -7));
+        const nextIso = isoDate(d);
+        const cached = token ? getCachedTimetableWeek(nextIso, token) : null;
+        setError(null);
+        if (cached) {
+            setTimetableData(cached);
+            setIsLoading(false);
+        } else {
+            setIsLoading(true);
+        }
         setSelectedDate(d);
     };
 

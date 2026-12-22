@@ -1,7 +1,9 @@
 import { format } from "date-fns";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/context/authContext";
+import { useCss } from "@/lib/css";
 import { Filter, SortAsc } from "lucide-react";
+import { Skeleton } from "@/components/ui/components";
 type task = {
     id: string;
     title: string;
@@ -10,16 +12,27 @@ type task = {
 };
 type tasks = task[];
 
-export function A() {
+const PREVIEW_TASKS: tasks = [
+    {
+        id: "p1",
+        title: "History Essay Draft",
+        description: "Modern History",
+        dueDate: new Date(Date.now() + 86400000),
+    },
+    {
+        id: "p2",
+        title: "Kinematics Problem Set",
+        description: "Physics",
+        dueDate: new Date(Date.now() + 86400000 * 3),
+    },
+];
+
+export function A({ previewMode = false }: { previewMode?: boolean } = {}) {
     const { token, loading } = useAuth();
-    const [tasks, setTasks] = useState<tasks>([
-        {
-            id: "1",
-            title: "Loading...",
-            description: "Task data is loading...",
-            dueDate: new Date(Date.now() + 86400000), // Due in 1 day
-        },
-    ]);
+    const { css } = useCss();
+    const tileEventStyle = css.components.tiles.Timetable.TimetableList.main.inner.day.inner.event;
+    const [tasks, setTasks] = useState<tasks>(previewMode ? PREVIEW_TASKS : []);
+    const [fetching, setFetching] = useState(!previewMode);
     const [filter, setFilter] = useState("all");
     const [sort, setSort] = useState("due-date");
     const processedTasks = [...tasks]
@@ -59,23 +72,34 @@ export function A() {
         });
 
     async function getTasks() {
+        if (previewMode) {
+            setTasks(PREVIEW_TASKS);
+            setFetching(false);
+            return;
+        }
         if (loading || !token) return;
-        const res = await fetch("/api/lms/assignments/todo", {
-            headers: {
-                Authorization: `Bearer ${token}`,
-            },
-        });
-        const data = await res.json();
-        console.log(data);
-        if (data.status === "ok") {
-            setTasks(
-                data.assignments.map((a: any) => ({
-                    id: a.id,
-                    title: a.title,
-                    description: a.courseName,
-                    dueDate: new Date(a.dueAt),
-                })),
-            );
+        setFetching(true);
+        try {
+            const res = await fetch("/api/lms/assignments/todo", {
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                },
+            });
+            const data = await res.json();
+            if (data.status === "ok") {
+                setTasks(
+                    data.assignments.map((a: any) => ({
+                        id: a.id,
+                        title: a.title,
+                        description: a.courseName,
+                        dueDate: new Date(a.dueAt),
+                    })),
+                );
+            }
+        } catch {
+            // Keep existing tasks if background refresh fails
+        } finally {
+            setFetching(false);
         }
     }
     function formatDistanceToNow(
@@ -100,14 +124,14 @@ export function A() {
     }
     useEffect(() => {
         getTasks();
-    }, [loading, token]);
+    }, [loading, token, previewMode]);
     return (
-        <div className="flex flex-col gap-2 rounded-xl bg-blue-50 p-3 shadow-sm ring-1 ring-blue-200 overflow-y-scroll overflow-x-clip">
+        <div className="flex h-full flex-col gap-2 overflow-y-auto overflow-x-clip">
             {/* Header */}
-            <div className="flex items-center justify-between">
-                <span className="text-sm font-semibold text-blue-900">To-Do</span>
-                <div className="flex items-center gap-1 rounded-md bg-blue-50 px-2 py-1 ring-1 ring-blue-200">
-                    <Filter className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+            <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-semibold text-[var(--color-text-primary)]">To-Do</span>
+                <div className="flex items-center gap-1 rounded-md bg-[var(--color-muted)] px-2 py-1 border border-[var(--color-border)]">
+                    <Filter className="h-3.5 w-3.5 text-[var(--color-primary)] shrink-0" />
 
                     <select
                         className="
@@ -115,10 +139,10 @@ export function A() {
             bg-transparent
             text-xs
             font-medium
-            text-blue-700
+            text-[var(--color-text-secondary)]
             outline-none
             cursor-pointer
-            pr-4
+            pr-3
         "
                         value={filter}
                         onChange={(e) => setFilter(e.target.value)}
@@ -129,18 +153,18 @@ export function A() {
                         <option value="due-month">30d</option>
                     </select>
                 </div>
-                <div className="flex items-center gap-1 rounded-md bg-blue-50 px-2 py-1 ring-1 ring-blue-200">
-                    <SortAsc className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+                <div className="flex items-center gap-1 rounded-md bg-[var(--color-muted)] px-2 py-1 border border-[var(--color-border)]">
+                    <SortAsc className="h-3.5 w-3.5 text-[var(--color-primary)] shrink-0" />
                     <select
                         className="
             appearance-none
             bg-transparent
             text-xs
             font-medium
-            text-blue-700
+            text-[var(--color-text-secondary)]
             outline-none
             cursor-pointer
-            pr-4
+            pr-3
         "
                         value={sort}
                         onChange={(e) => setSort(e.target.value)}
@@ -150,35 +174,30 @@ export function A() {
                         <option value="title">Title</option>
                     </select>
                 </div>
-                <div className="flex items-center gap-1 text-xs text-blue-600">
-                    <span>Last updated</span>
-                    <span>{format(new Date(), "p")}</span>
-                </div>
             </div>
 
-            {/* Task */}
-            {processedTasks.map((task) => (
-                <div
-                    key={task.id}
-                    className="flex items-center justify-between rounded-lg bg-linear-to-r from-blue-200 to-blue-300 px-3 py-2"
-                >
-                    {/* Left content */}
-                    <div className="flex min-w-0 flex-col">
-                        <span className="text-sm font-semibold text-blue-900">{task.title}</span>
-
-                        <span className="truncate text-xs text-blue-800">{task.description}</span>
-                    </div>
-
-                    {/* Due date */}
-                    <div className="ml-3 shrink-0 text-right">
-                        <span className="text-[11px] font-medium text-blue-700">
-                            Due {formatDistanceToNow(task.dueDate, { addSuffix: true })}
-                        </span>
-
-                        <div className="text-[10px] text-blue-600">{format(task.dueDate, "p")}</div>
-                    </div>
+            {fetching ? (
+                <div className="space-y-2">
+                    <Skeleton variant="block" height={48} className="rounded-lg" />
+                    <Skeleton variant="block" height={48} className="rounded-lg" />
                 </div>
-            ))}
+            ) : processedTasks.length === 0 ? (
+                <p className="text-xs text-[var(--color-text-tertiary)]">No pending tasks.</p>
+            ) : (
+                processedTasks.map((task) => (
+                    <div key={task.id} className={tileEventStyle["ROOT-STYLE"]}>
+                        <div className={tileEventStyle.main["ROOT-STYLE"]}>
+                            <p className={tileEventStyle.main.name["ROOT-STYLE"]}>{task.title}</p>
+                            <p className={tileEventStyle.main.room["ROOT-STYLE"]}>
+                                {task.description}
+                            </p>
+                        </div>
+                        <div className={tileEventStyle.time["ROOT-STYLE"]}>
+                            {formatDistanceToNow(task.dueDate, { addSuffix: true })}
+                        </div>
+                    </div>
+                ))
+            )}
         </div>
     );
 }

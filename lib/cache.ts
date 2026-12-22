@@ -15,9 +15,11 @@ export async function cached<T extends {}>(
         inflight?: boolean;
     },
 ): Promise<T> {
-    const cachedValue = cache.get(key);
-    if (cachedValue !== undefined) {
-        return cachedValue as T;
+    if (options?.ttl !== 0) {
+        const cachedValue = cache.get(key);
+        if (cachedValue !== undefined) {
+            return cachedValue as T;
+        }
     }
 
     if (options?.inflight) {

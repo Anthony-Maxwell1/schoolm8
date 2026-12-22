@@ -2,16 +2,10 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import {
-    GoogleAuthProvider,
-    EmailAuthProvider,
-    reauthenticateWithPopup,
-    reauthenticateWithCredential,
-} from "firebase/auth";
 import { KeyRound, Plus, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 import { auth } from "@/lib/firebaseClient";
 import { useAuth } from "@/context/authContext";
-import apiFetch from "@/lib/fetch";
+import apiFetch, { fetchJson } from "@/lib/fetch";
 
 type App = { appId: string; name: string; logoUrl?: string };
 type Client = {
@@ -35,7 +29,7 @@ export default function DevelopersPage() {
     const [showCreateApp, setShowCreateApp] = useState(false);
 
     const loadApps = async () => {
-        const data = await apiFetch("/api/developers/apps");
+        const data = await fetchJson<{ apps: App[] }>("/api/developers/apps");
         setApps(data.apps);
     };
 
@@ -45,7 +39,7 @@ export default function DevelopersPage() {
             router.replace("/auth");
             return;
         }
-        apiFetch("/api/developers/account")
+        fetchJson<{ enabled: boolean }>("/api/developers/account")
             .then((data) => {
                 setEnabled(data.enabled);
                 if (data.enabled) loadApps().catch((err) => setError(err.message));
@@ -91,7 +85,9 @@ export default function DevelopersPage() {
 
     const loadClients = async (appId: string) => {
         try {
-            const data = await apiFetch(`/api/developers/apps/${appId}/clients`);
+            const data = await fetchJson<{ clients: Client[] }>(
+                `/api/developers/apps/${appId}/clients`,
+            );
             setClients((current) => ({ ...current, [appId]: data.clients }));
         } catch (err) {
             setError(err instanceof Error ? err.message : "Could not load clients");
@@ -104,15 +100,18 @@ export default function DevelopersPage() {
         setError("");
         const form = new FormData(event.currentTarget);
         try {
-            const result = await apiFetch(`/api/developers/apps/${appId}/clients`, {
-                method: "POST",
-                body: JSON.stringify({
-                    name: form.get("name"),
-                    redirectUris: [form.get("redirectUri")],
-                    scopes: [],
-                }),
-                headers: { "Content-Type": "application/json" },
-            });
+            const result = await fetchJson<{ clientId: string; clientSecret?: string }>(
+                `/api/developers/apps/${appId}/clients`,
+                {
+                    method: "POST",
+                    body: JSON.stringify({
+                        name: form.get("name"),
+                        redirectUris: [form.get("redirectUri")],
+                        scopes: [],
+                    }),
+                    headers: { "Content-Type": "application/json" },
+                },
+            );
             setNewSecret(
                 result.clientSecret
                     ? { clientId: result.clientId, secret: result.clientSecret }
@@ -131,9 +130,10 @@ export default function DevelopersPage() {
         setBusy(true);
         setError("");
         try {
-            const result = await apiFetch(`/api/developers/clients/${clientId}`, {
-                method: "POST",
-            });
+            const result = await fetchJson<{ clientSecret: string }>(
+                `/api/developers/clients/${clientId}`,
+                { method: "POST" },
+            );
             setNewSecret({ clientId, secret: result.clientSecret });
         } catch (err) {
             setError(err instanceof Error ? err.message : "Could not reroll secret");

@@ -76,7 +76,7 @@ export const baseCss = {
         },
         label: {
             "ROOT-STYLE":
-                "font-[family-name:var(--font-body)] text-[11px] font-medium tracking-[0.1em] uppercase text-[var(--color-text-tertiary)]",
+                "font-[family-name:var(--font-sans)] text-[11px] font-medium tracking-[0.1em] uppercase text-[var(--color-text-tertiary)]",
         },
         field: {
             "ROOT-STYLE":
@@ -109,7 +109,7 @@ export const baseCss = {
         },
         label: {
             "ROOT-STYLE":
-                "font-[family-name:var(--font-body)] text-[11px] font-medium tracking-[0.1em] uppercase text-[var(--color-text-tertiary)]",
+                "font-[family-name:var(--font-sans)] text-[11px] font-medium tracking-[0.1em] uppercase text-[var(--color-text-tertiary)]",
         },
         field: {
             "ROOT-STYLE":

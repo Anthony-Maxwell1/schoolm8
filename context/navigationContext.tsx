@@ -40,14 +40,22 @@ type NavigationProviderProps = {
 };
 
 const DEFAULT_ITEMS: NavigationItem[] = [
-    { id: "dashboard", label: "Dashboard", href: "/dashboard", icon: "LayoutGrid", visible: true },
-    { id: "editor", label: "Editor", href: "/dashboard/editor", icon: "Edit", visible: true },
     {
-        id: "timetable",
-        label: "Timetable",
-        href: "/timetable",
-        icon: "Clock",
+        id: "dashboard",
+        label: "Dashboard",
+        href: "/dashboard",
+        icon: "LayoutGrid",
         visible: true,
+        collapsible: true,
+        children: [
+            {
+                id: "editor",
+                label: "Editor",
+                href: "/dashboard/editor",
+                icon: "Edit",
+                visible: true,
+            },
+        ],
     },
     {
         id: "schedule",
@@ -55,86 +63,76 @@ const DEFAULT_ITEMS: NavigationItem[] = [
         href: "/schedule",
         icon: "CalendarClock",
         visible: true,
-    },
-    {
-        id: "notes",
-        label: "Quick Notes",
-        href: "/notes",
-        icon: "StickyNote",
-        visible: true,
         collapsible: true,
         children: [
             {
-                id: "create-note",
-                label: "Create Note",
-                href: "/notes/create",
-                icon: "FileText",
+                id: "timetable",
+                label: "Timetable",
+                href: "/timetable",
+                icon: "Clock",
                 visible: true,
             },
         ],
     },
     {
         id: "knowledge",
-        label: "Knowledge Base",
+        label: "Knowledge",
         href: "/knowledge",
         icon: "Book",
-        visible: true,
-    },
-    {
-        id: "LMS",
-        label: "LMS",
-        href: "/lms",
-        icon: "BookOpen",
         visible: true,
         collapsible: true,
         children: [
             {
-                id: "courses",
-                label: "Courses",
-                href: "/lms/courses",
-                icon: "GraduationCap",
+                id: "notes",
+                label: "Quick notes",
+                href: "/notes",
+                icon: "StickyNote",
                 visible: true,
             },
+        ],
+    },
+    {
+        id: "classes",
+        label: "Classes",
+        href: "/classes",
+        icon: "School",
+        visible: true,
+        collapsible: true,
+        children: [
+            { id: "lms", label: "LMS", href: "/lms", icon: "BookOpen", visible: true },
             {
-                id: "todo",
-                label: "To-Do",
-                href: "/lms/todo",
+                id: "tasks",
+                label: "Tasks",
+                href: "/tasks",
                 icon: "List",
                 visible: true,
             },
         ],
     },
-    // {
-    //     id: "ai",
-    //     label: "AI Tools",
-    //     href: "/tutor",
-    //     icon: "Sparkles",
-    //     visible: true,
-    //     collapsible: true,
-    //     children: [
-    //         {
-    //             id: "tutor",
-    //             label: "AI Tutor",
-    //             href: "/tutor",
-    //             icon: "Bot",
-    //             visible: true,
-    //         },
-    //         {
-    //             id: "scheduler",
-    //             label: "Smart Scheduler",
-    //             href: "/scheduler",
-    //             icon: "CalendarClock",
-    //             visible: true,
-    //         },
-    //         {
-    //             id: "study",
-    //             label: "Study Suite",
-    //             href: "/study",
-    //             icon: "BookOpenCheck",
-    //             visible: true,
-    //         },
-    //     ],
-    // },
+    {
+        id: "workspaces",
+        label: "Workspaces",
+        href: "/workspaces",
+        icon: "Folder",
+        visible: true,
+    },
+    {
+        id: "study",
+        label: "Study",
+        href: "/study",
+        icon: "BookOpenCheck",
+        visible: true,
+        collapsible: true,
+        children: [
+            {
+                id: "utilities",
+                label: "Utilities",
+                href: "/utilities",
+                icon: "Calculator",
+                visible: true,
+            },
+        ],
+    },
     {
         id: "settings",
         label: "Settings",
@@ -216,9 +214,13 @@ const ICON_MAP: Record<string, ComponentType<{ className?: string }>> = {
     CalendarClock: require("lucide-react").CalendarClock,
     BookOpenCheck: require("lucide-react").BookOpenCheck,
     KeyRound: require("lucide-react").KeyRound,
+    Book: require("lucide-react").Book,
+    School: require("lucide-react").School,
+    Calculator: require("lucide-react").Calculator,
+    Folder: require("lucide-react").Folder,
 };
 
-const ITEMS_STORAGE_KEY = "navigationItems";
+const ITEMS_STORAGE_KEY = "navigationItems:v2";
 const SIDEBAR_STORAGE_KEY = "sidebarCollapsed";
 const SIDEBAR_HIDEABLE_KEY = "sidebarHideable";
 
@@ -232,7 +234,12 @@ export function NavigationProvider({
 
         try {
             const stored = localStorage.getItem(ITEMS_STORAGE_KEY);
-            return stored ? (JSON.parse(stored) as NavigationItem[]) : DEFAULT_ITEMS;
+            if (!stored) return DEFAULT_ITEMS;
+            const saved = JSON.parse(stored) as NavigationItem[];
+            const missingDefaults = DEFAULT_ITEMS.filter(
+                (defaultItem) => !saved.some((item) => item.id === defaultItem.id),
+            );
+            return [...saved, ...missingDefaults];
         } catch {
             return DEFAULT_ITEMS;
         }

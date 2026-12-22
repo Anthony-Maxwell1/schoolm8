@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Button, Select, Textarea } from "@/components/ui/components";
+import { Button, PageSkeleton, Select, Textarea } from "@/components/ui/components";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getClientErrorMessage, getResponseError } from "@/lib/client/errors";
 
@@ -257,7 +257,7 @@ export default function AiPage() {
         setCommandsHidden(true);
     };
 
-    if (loading) return <main className="p-6 text-sm">Loading...</main>;
+    if (loading) return <PageSkeleton />;
     if (!token) return <main className="p-6 text-sm">Sign in to use the AI assistant.</main>;
 
     return (

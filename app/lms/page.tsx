@@ -19,7 +19,8 @@ import {
 import { CanvasCourse, LMSAnnouncement, LMSAssignment } from "../api/canvas/sync/route";
 import { ChevronLeft, ChevronRight, BookOpen } from "lucide-react";
 import { redirect } from "next/dist/client/components/navigation";
-import { Spinner, EmptyState, Skeleton, Text, Badge } from "@/components/ui/components";
+import { EmptyState, Skeleton, Text, Badge, PageSkeleton } from "@/components/ui/components";
+import { readClientCache, writeClientCache } from "@/lib/client/cache";
 import utils from "@/lib/utils";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -199,34 +200,48 @@ export default function LMSPage() {
     useEffect(() => {
         if (loading || !user || !token) return;
 
+        const cacheKey = `lms:overview:${user.uid}`;
+        const cached = readClientCache<{
+            announcements: Announcement[];
+            assignments: Assignment[];
+            courses: Course[];
+        }>(cacheKey);
+
+        if (cached) {
+            setAnnouncements(cached.announcements);
+            setAssignments(cached.assignments);
+            setCourses(cached.courses);
+            setDataLoading(false);
+        }
+
         Promise.all([
             utils.firebase.schema.lms
                 .getAnnouncements(user.uid)
-                .then((d) => setAnnouncements(Object.values(d).map(normaliseAnnouncement))),
+                .then((d) => Object.values(d).map(normaliseAnnouncement)),
             utils.firebase.schema.lms
                 .getAssignments(user.uid)
-                .then((d) => setAssignments(Object.values(d).map(normaliseAssignment))),
+                .then((d) => Object.values(d).map(normaliseAssignment)),
             utils.firebase.schema.lms
                 .getCourses(user.uid)
                 .then((d) =>
-                    setCourses(
-                        (Object.values(d) as (ClassroomCourse | CanvasCourse)[]).map(
-                            normaliseCourse,
-                        ),
-                    ),
+                    (Object.values(d) as (ClassroomCourse | CanvasCourse)[]).map(normaliseCourse),
                 ),
-        ]).finally(() => setDataLoading(false));
+        ])
+            .then(([nextAnnouncements, nextAssignments, nextCourses]) => {
+                setAnnouncements(nextAnnouncements);
+                setAssignments(nextAssignments);
+                setCourses(nextCourses);
+                writeClientCache(cacheKey, {
+                    announcements: nextAnnouncements,
+                    assignments: nextAssignments,
+                    courses: nextCourses,
+                });
+            })
+            .finally(() => setDataLoading(false));
     }, [user, token, loading]);
 
     if (loading) {
-        return (
-            <div className="flex min-h-screen items-center justify-center bg-[var(--color-surface)]">
-                <div className="flex flex-col items-center gap-4">
-                    <Spinner size="lg" />
-                    <Text variant="bodySm">Loading…</Text>
-                </div>
-            </div>
-        );
+        return <PageSkeleton />;
     }
 
 

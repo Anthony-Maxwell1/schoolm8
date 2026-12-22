@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useAuth } from "@/context/authContext";
 import { useCallback, useEffect, useState } from "react";
-import { Badge, Button, Card, Spinner, Textarea, TextInput } from "@/components/ui/components";
+import { Badge, Button, Card, PageSkeleton, Textarea, TextInput } from "@/components/ui/components";
 import { ArrowLeft, BookOpen, Plus, Search } from "lucide-react";
 
 type Skill = { id: string; name: string; instructions?: string; system?: boolean };
@@ -154,9 +154,7 @@ export default function SkillsPage() {
                 </p>
             )}
             {loading || (token && pending) ? (
-                <div role="status" className="flex items-center gap-2 py-12">
-                    <Spinner size="sm" /> Loading skills…
-                </div>
+                <PageSkeleton variant="editor" />
             ) : !token ? (
                 <Card className="p-6">Sign in to manage your skills.</Card>
             ) : (

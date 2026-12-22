@@ -1,9 +1,13 @@
 import { withSentryConfig } from "@sentry/nextjs";
 import { createMDX } from "fumadocs-mdx/next";
 import type { NextConfig } from "next";
+import path from "node:path";
 
 const nextConfig: NextConfig = {
     serverExternalPackages: ["firebase-admin"],
+    turbopack: {
+        root: path.resolve(__dirname),
+    },
     experimental: {
         serverActions: {
             bodySizeLimit: "100mb",

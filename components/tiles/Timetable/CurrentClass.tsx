@@ -1,6 +1,9 @@
 import { useAuth } from "@/context/authContext";
 import { useEffect, useState } from "react";
 import { StandardTimetable } from "@/lib/timetableNormaliser";
+import { isoDateInTimezone } from "@/lib/timetableNormaliser";
+import { fetchTimetableDay } from "@/lib/client/timetable";
+import { Skeleton } from "@/components/ui/components";
 
 const formatTime = (date: Date) =>
     date.toLocaleTimeString([], {
@@ -10,83 +13,92 @@ const formatTime = (date: Date) =>
     });
 
 export function A() {
+    const [fetching, setFetching] = useState(true);
     const [currentClass, setCurrentClass] = useState({
-        name: "Loading...",
-        room: "Loading...",
-        time: "12:00 - 12:00",
-        teacher: "Loading...",
+        name: "",
+        room: "",
+        time: "",
+        teacher: "",
     });
     const [day, setDay] = useState<StandardTimetable | undefined>(undefined);
     const [currIdx, setCurrIdx] = useState(0);
     const { loading, token } = useAuth();
     useEffect(() => {
         if (loading || !token) return;
-        // Simulate fetching current class data
-        const fetchCurrentClass = async () => {
-            const res = await fetch("/api/timetable/fetch?day=today", {
-                headers: {
-                    Authorization: `Bearer ${token}`,
-                },
-            });
-            const data: StandardTimetable = (await res.json()).timetable;
-            setDay(data);
-            console.log(data);
-            let found = false;
-            data.events.forEach((cls) => {
-                if (new Date(cls.start) <= new Date() && new Date(cls.end) >= new Date()) {
+        let active = true;
+        fetchTimetableDay(isoDateInTimezone(), token)
+            .then((data) => {
+                if (!active) return;
+                setDay(data ?? undefined);
+                const events = data?.events ?? [];
+                const now = Date.now();
+                const currentIndex = events.findIndex(
+                    (event) => Date.parse(event.start) <= now && Date.parse(event.end) >= now,
+                );
+                if (!events.length) {
                     setCurrentClass({
-                        name: cls.title,
-                        room: cls.room || "TBA",
-                        time: `${formatTime(new Date(cls.start))} - ${formatTime(new Date(cls.end))}`,
-                        teacher: cls.teacher || "Unknown",
+                        name: "No classes today!",
+                        room: "Enjoy your day off",
+                        time: "",
+                        teacher: "",
                     });
-                    found = true;
-                    setCurrIdx((prev) => prev + 1);
+                    setCurrIdx(0);
+                    return;
                 }
-                console.log(new Date(cls.start), new Date(), new Date(cls.end));
+                const index = currentIndex >= 0 ? currentIndex : 0;
+                const event = events[index];
+                setCurrIdx(index);
+                setCurrentClass({
+                    name:
+                        currentIndex >= 0
+                            ? event.title
+                            : `First class today ${formatTime(new Date(event.start))}`,
+                    room: event.extra?.room ?? "TBA",
+                    time:
+                        currentIndex >= 0
+                            ? `${formatTime(new Date(event.start))} - ${formatTime(new Date(event.end))}`
+                            : "No class right now!",
+                    teacher: currentIndex >= 0 ? (event.extra?.teacher ?? "Unknown") : event.title,
+                });
+            })
+            .catch(() => {
+                if (active) {
+                    setCurrentClass({
+                        name: "Timetable unavailable",
+                        room: "",
+                        time: "",
+                        teacher: "",
+                    });
+                }
+            })
+            .finally(() => {
+                if (active) setFetching(false);
             });
-            if (data.events.length === 0) {
-                setCurrentClass({
-                    name: "No classes today!",
-                    room: "Enjoy your day off",
-                    time: "",
-                    teacher: "",
-                });
-            } else if (!found) {
-                setCurrentClass({
-                    name: "First class today " + formatTime(new Date(data.events[0].start)),
-                    room: data.events[0].room || "TBA",
-                    time: "No class right now!",
-                    teacher: data.events[0].title,
-                });
-            }
+        return () => {
+            active = false;
         };
+    }, [loading, token]);
 
-        fetchCurrentClass();
-    }, []);
+    const showEvent = (index: number) => {
+        const event = day?.events[index];
+        if (!event) return;
+        setCurrentClass({
+            name: event.title,
+            room: event.extra?.room ?? "TBA",
+            time: `${formatTime(new Date(event.start))} - ${formatTime(new Date(event.end))}`,
+            teacher: event.extra?.teacher ?? "Unknown",
+        });
+        setCurrIdx(index);
+    };
 
     const next = () => {
-        if (!day || currIdx >= day.events.length) return;
-        const cls = day.events[currIdx + 1];
-        setCurrentClass({
-            name: cls.title,
-            room: cls.room || "TBA",
-            time: `${formatTime(new Date(cls.start))} - ${formatTime(new Date(cls.end))}`,
-            teacher: cls.teacher || "Unknown",
-        });
-        setCurrIdx((prev) => Math.min(prev, day.events.length - 1) + 1);
+        if (!day || currIdx >= day.events.length - 1) return;
+        showEvent(currIdx + 1);
     };
 
     const prev = () => {
-        if (!day || currIdx <= 1) return;
-        const cls = day.events[currIdx - 2];
-        setCurrentClass({
-            name: cls.title,
-            room: cls.room || "TBA",
-            time: `${formatTime(new Date(cls.start))} - ${formatTime(new Date(cls.end))}`,
-            teacher: cls.teacher || "Unknown",
-        });
-        setCurrIdx((prev) => Math.max(0, prev - 1));
+        if (!day || currIdx <= 0) return;
+        showEvent(currIdx - 1);
     };
 
     return (
@@ -103,11 +115,21 @@ export function A() {
 
             {/* CENTER (main focus) */}
             <div className="flex flex-col items-center justify-center text-center">
-                <div className="text-3xl font-bold text-blue-800 leading-none">
-                    {currentClass.room}
-                </div>
-                <div className="text-sm text-blue-600 mt-1">{currentClass.name}</div>
-                <div className="text-sm text-blue-700 mt-2 font-medium">{currentClass.time}</div>
+                {fetching ? (
+                    <div className="flex w-full flex-col items-center gap-2">
+                        <Skeleton variant="text" width="55%" height={28} />
+                        <Skeleton variant="text" width="40%" height={14} />
+                        <Skeleton variant="text" width="35%" height={14} />
+                    </div>
+                ) : (
+                    <>
+                        <div className="text-3xl font-bold text-blue-800 leading-none">
+                            {currentClass.room}
+                        </div>
+                        <div className="text-sm text-blue-600 mt-1">{currentClass.name}</div>
+                        <div className="text-sm text-blue-700 mt-2 font-medium">{currentClass.time}</div>
+                    </>
+                )}
             </div>
 
             {/* BOTTOM ROW */}

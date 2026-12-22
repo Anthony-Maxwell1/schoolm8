@@ -108,9 +108,13 @@ export const checkAccessList = async (
     }
 
     const emailVerified = (
-        await cached(uid + "-EMAILVERIFIED", async () => ({
-            verified: (await auth.getUser(uid)).emailVerified,
-        }), { ttl: 300_000, inflight: true })
+        await cached(
+            uid + "-EMAILVERIFIED",
+            async () => ({
+                verified: (await auth.getUser(uid)).emailVerified,
+            }),
+            { ttl: options.cacheTtl === 0 ? 0 : 300_000, inflight: true },
+        )
     ).verified;
 
     if (!emailVerified) {
@@ -133,18 +137,22 @@ export const checkAccessList = async (
             data: FirebaseFirestore.DocumentSnapshot<FirebaseFirestore.DocumentData>;
         }>,
         cached(allowedRef.path, async () => ({ data: await allowedRef.get() }), {
-        ttl: options.cacheTtl,
-        inflight: true,
+            ttl: options.cacheTtl,
+            inflight: true,
         }) as Promise<{
-        data: FirebaseFirestore.DocumentSnapshot<FirebaseFirestore.DocumentData>;
+            data: FirebaseFirestore.DocumentSnapshot<FirebaseFirestore.DocumentData>;
         }>,
-        cached(`${table}/${normalizedKey}/allowed`, async () => ({
-        data: await allowedCollectionRef.get(),
-        }), {
-        ttl: options.cacheTtl,
-        inflight: true,
-        }) as Promise<{
-        data: FirebaseFirestore.QuerySnapshot<FirebaseFirestore.DocumentData>;
+        cached(
+            `${table}/${normalizedKey}/allowed`,
+            async () => ({
+                data: await allowedCollectionRef.get(),
+            }),
+            {
+                ttl: options.cacheTtl,
+                inflight: true,
+            },
+        ) as Promise<{
+            data: FirebaseFirestore.QuerySnapshot<FirebaseFirestore.DocumentData>;
         }>,
     ]);
 
@@ -188,8 +196,6 @@ export const assertAccess = async (
     pages: string[],
     options?: { cacheTtl?: number },
 ) => {
-    const results = await Promise.all(
-        pages.map((page) => serverAccessControl(uid, page, options)),
-    );
+    const results = await Promise.all(pages.map((page) => serverAccessControl(uid, page, options)));
     return results.find((result) => result.status !== 200) ?? { status: 200 };
 };

@@ -9,7 +9,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { BookOpen, ExternalLink } from "lucide-react";
-import { Text, Badge, Spinner, EmptyState, SearchInput, Button } from "@/components/ui/components";
+import { Text, Badge, Skeleton, EmptyState, SearchInput, Button } from "@/components/ui/components";
 import { useAuth } from "@/context/authContext";
 import utils from "@/lib/utils";
 
@@ -74,8 +74,17 @@ export default function LmsCoursesPage() {
 
                 <div className="mt-6">
                     {isLoading ? (
-                        <div className="flex items-center gap-3 py-16 text-[var(--color-text-secondary)]">
-                            <Spinner size="md" /> Loading courses…
+                        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                            {Array.from({ length: 6 }).map((_, index) => (
+                                <div
+                                    key={index}
+                                    className="space-y-3 rounded-[var(--radius-xl)] border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] p-4"
+                                >
+                                    <Skeleton variant="block" height={96} className="rounded-lg" />
+                                    <Skeleton variant="text" width="70%" height={18} />
+                                    <Skeleton variant="text" width="45%" height={14} />
+                                </div>
+                            ))}
                         </div>
                     ) : filtered.length === 0 ? (
                         <EmptyState

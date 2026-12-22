@@ -1,5 +1,5 @@
 "use client";
-import React, { useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import { Id, toast } from "react-toastify";
 import { useAuth } from "@/context/authContext";
 
@@ -10,6 +10,16 @@ type StoredTask = {
     faillabel: string;
     workinglabel: string;
     toastId: Id;
+};
+
+type TodoTask = {
+    id: string;
+    label: string;
+    endpoint: string;
+    method: "GET" | "POST";
+    workinglabel: string;
+    successlabel: string;
+    faillabel: string;
 };
 
 const STORAGE_KEY = "active_tasks";
@@ -30,76 +40,71 @@ export const TaskManager: React.FC = () => {
     const { user, loading, token } = useAuth();
     const intervalRef = useRef<NodeJS.Timeout | null>(null);
     const todoIntervalRef = useRef<NodeJS.Timeout | null>(null);
+    const statusBusyRef = useRef(false);
+    const stagingBusyRef = useRef(false);
 
-    const startPolling = (authToken: string) => {
-        // Fast: status polling
-        intervalRef.current = setInterval(async () => {
-            const tasks = getStoredTasks();
-            if (!tasks.length) return;
+    const pollStatuses = useCallback(async (authToken: string) => {
+        if (statusBusyRef.current || document.visibilityState !== "visible") return;
+        const tasks = getStoredTasks();
+        if (!tasks.length) return;
+        statusBusyRef.current = true;
 
-            try {
-                const res = await fetch("/api/tasks/status", {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json",
-                        Authorization: `Bearer ${authToken}`,
-                    },
-                    body: JSON.stringify({ tasks }),
-                });
+        try {
+            const res = await fetch("/api/tasks/status", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${authToken}`,
+                },
+                body: JSON.stringify({ tasks }),
+            });
+            if (!res.ok) throw new Error("Unable to check task status");
 
-                const statuses = await res.json();
+            const statuses: { id: string; status: string }[] = await res.json();
+            let updatedTasks = [...tasks];
 
-                let updatedTasks = [...tasks];
+            for (const taskStatus of statuses) {
+                const task = tasks.find((item) => item.id === taskStatus.id);
+                if (!task) continue;
 
-                statuses.forEach((taskStatus: any) => {
-                    const task = tasks.find((t) => t.id === taskStatus.id);
-                    if (!task) return;
-
-                    if (taskStatus.status === "complete") {
-                        if (toast.isActive(task.toastId)) {
-                            toast.update(task.toastId, {
-                                render: task.successlabel,
-                                type: "success",
-                                isLoading: false,
-                                autoClose: 3000,
-                            });
-                        }
-                        updatedTasks = updatedTasks.filter((t) => t.id !== task.id);
+                if (taskStatus.status === "complete") {
+                    if (toast.isActive(task.toastId)) {
+                        toast.update(task.toastId, {
+                            render: task.successlabel,
+                            type: "success",
+                            isLoading: false,
+                            autoClose: 3000,
+                        });
                     }
-
-                    if (taskStatus.status === "failed") {
-                        if (toast.isActive(task.toastId)) {
-                            toast.update(task.toastId, {
-                                render: task.faillabel,
-                                type: "error",
-                                isLoading: false,
-                                autoClose: 5000,
-                            });
-                        } else {
-                            toast.error(task.faillabel);
-                        }
-                        updatedTasks = updatedTasks.filter((t) => t.id !== task.id);
-                    }
-                });
-
-                setStoredTasks(updatedTasks);
-
-                if (!updatedTasks.length && intervalRef.current) {
-                    clearInterval(intervalRef.current);
-                    intervalRef.current = null;
+                    updatedTasks = updatedTasks.filter((item) => item.id !== task.id);
                 }
-            } catch (err) {
-                console.error("Polling error:", err);
+
+                if (taskStatus.status === "failed") {
+                    if (toast.isActive(task.toastId)) {
+                        toast.update(task.toastId, {
+                            render: task.faillabel,
+                            type: "error",
+                            isLoading: false,
+                            autoClose: 5000,
+                        });
+                    } else {
+                        toast.error(task.faillabel);
+                    }
+                    updatedTasks = updatedTasks.filter((item) => item.id !== task.id);
+                }
             }
-        }, 2000);
 
-        // Slow: todo polling (NEW)
-        todoIntervalRef.current = setInterval(() => {
-            stageTasks(authToken);
-        }, 15000); // every 15s (tune this)
-    };
+            setStoredTasks(updatedTasks);
+        } catch (err) {
+            console.error("Polling error:", err);
+        } finally {
+            statusBusyRef.current = false;
+        }
+    }, []);
 
-    const stageTasks = async (authToken: string) => {
+    const stageTasks = useCallback(async (authToken: string) => {
+        if (stagingBusyRef.current || document.visibilityState !== "visible") return;
+        stagingBusyRef.current = true;
         try {
             const res = await fetch("/api/tasks/todo", {
                 method: "GET",
@@ -108,23 +113,14 @@ export const TaskManager: React.FC = () => {
                     Authorization: `Bearer ${authToken}`,
                 },
             });
+            if (!res.ok) throw new Error("Unable to load due tasks");
 
-            const tasks: {
-                label: string;
-                endpoint: string;
-                method: "GET" | "POST";
-                workinglabel: string;
-                successlabel: string;
-                faillabel: string;
-            }[] = await res.json();
+            const tasks: TodoTask[] = await res.json();
 
-            let updated = [...getStoredTasks()];
+            if (!Array.isArray(tasks) || !tasks.length) return;
 
-            if (!tasks || !Array.isArray(tasks)) {
-                return;
-            }
-            for (const task of tasks) {
-                try {
+            const staged = await Promise.all(
+                tasks.map(async (task) => {
                     const stageRes = await fetch("/api/tasks/stage", {
                         method: "POST",
                         headers: {
@@ -133,48 +129,73 @@ export const TaskManager: React.FC = () => {
                         },
                         body: JSON.stringify(task),
                     });
+                    if (!stageRes.ok) throw new Error(`Unable to stage ${task.id}`);
 
                     const { id } = await stageRes.json();
                     const searchParams = new URL(task.endpoint, window.location.origin)
                         .searchParams;
                     searchParams.set("taskId", id);
                     const endpoint = `${new URL(task.endpoint, window.location.origin).pathname}?${searchParams.toString()}`;
-                    fetch(endpoint, {
-                        method: task.method,
-                        headers: { Authorization: `Bearer ${authToken}` },
-                    });
-
                     const toastId = toast.loading(task.workinglabel, {
                         closeOnClick: true,
                         closeButton: true,
                         draggable: true,
                     });
 
-                    updated.push({
-                        id,
-                        label: task.label,
-                        successlabel: task.successlabel,
-                        faillabel: task.faillabel,
-                        workinglabel: task.workinglabel,
-                        toastId,
-                    });
-                } catch (err) {
-                    console.error("Stage error:", err);
-                }
+                    return {
+                        storedTask: {
+                            id,
+                            label: task.label,
+                            successlabel: task.successlabel,
+                            faillabel: task.faillabel,
+                            workinglabel: task.workinglabel,
+                            toastId,
+                        } satisfies StoredTask,
+                        endpoint,
+                        method: task.method,
+                        taskId: task.id,
+                    };
+                }),
+            );
+            setStoredTasks([...getStoredTasks(), ...staged.map((item) => item.storedTask)]);
+            for (const task of staged) {
+                void fetch(task.endpoint, {
+                    method: task.method,
+                    headers: { Authorization: `Bearer ${authToken}` },
+                })
+                    .then((response) => {
+                        if (!response.ok) {
+                            console.error(
+                                `Task request failed: ${task.taskId} (${response.status})`,
+                            );
+                        }
+                    })
+                    .catch((error) => console.error(`Task request failed: ${task.taskId}`, error));
             }
-
-            setStoredTasks(updated);
-
-            if (updated.length) startPolling(authToken);
         } catch (err) {
             console.error("Todo fetch error:", err);
+        } finally {
+            stagingBusyRef.current = false;
         }
-    };
+    }, []);
+
+    const startPolling = useCallback(
+        (authToken: string) => {
+            if (!intervalRef.current) {
+                intervalRef.current = setInterval(() => void pollStatuses(authToken), 5000);
+            }
+            if (!todoIntervalRef.current) {
+                void stageTasks(authToken);
+                todoIntervalRef.current = setInterval(() => void stageTasks(authToken), 60_000);
+            }
+        },
+        [pollStatuses, stageTasks],
+    );
 
     useEffect(() => {
         if (loading || !user || !token) return;
 
-        let existing = getStoredTasks();
+        const existing = getStoredTasks();
 
         if (existing.length) {
             existing.forEach((v, i) => {
@@ -192,8 +213,10 @@ export const TaskManager: React.FC = () => {
         return () => {
             if (intervalRef.current) clearInterval(intervalRef.current);
             if (todoIntervalRef.current) clearInterval(todoIntervalRef.current);
+            intervalRef.current = null;
+            todoIntervalRef.current = null;
         };
-    }, [loading, user, token]);
+    }, [loading, user, token, startPolling]);
 
     return null; // background component, no UI
 };

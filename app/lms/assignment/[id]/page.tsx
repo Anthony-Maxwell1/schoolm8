@@ -102,7 +102,7 @@ export default function AssignmentPage({ params }: { params: { id: string; cameF
 
                                 {/* Title */}
                                 <h1 className="font-[family-name:var(--font-display)] text-3xl font-normal text-[var(--color-text-primary)] leading-snug">
-                                    {data?.title ?? "Loading…"}
+                                    {data?.title ?? "Untitled assignment"}
                                 </h1>
 
                                 {/* Course */}

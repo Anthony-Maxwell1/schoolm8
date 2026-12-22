@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import apiFetch from "@/lib/fetch";
+import { fetchJson } from "@/lib/fetch";
 import {
     Alert,
     Avatar,
@@ -14,7 +14,7 @@ import {
     CardSubtitle,
     CardTitle,
     Checkbox,
-    SpinnerFullPage,
+    PageSkeleton,
     Text,
 } from "@/components/ui/components";
 
@@ -42,13 +42,12 @@ function AuthorizeInner() {
 
     useEffect(() => {
         if (!clientId || !redirectUri) {
-            setError("This link is missing required parameters (client_id / redirect_uri).");
             return;
         }
 
         const qs = new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, scope });
-        apiFetch(`/api/oauth/client-info?${qs.toString()}`)
-            .then((data: ClientInfo) => {
+        fetchJson<ClientInfo>(`/api/oauth/client-info?${qs.toString()}`)
+            .then((data) => {
                 setClient(data);
                 setSelected(Object.fromEntries(data.scopes.map((s) => [s.id, true])));
             })
@@ -59,6 +58,11 @@ function AuthorizeInner() {
             );
     }, [clientId, redirectUri, scope]);
 
+    const requestError =
+        !clientId || !redirectUri
+            ? "This link is missing required parameters (client_id / redirect_uri)."
+            : error;
+
     const respond = async (deny: boolean) => {
         setSubmitting(true);
         try {
@@ -66,7 +70,7 @@ function AuthorizeInner() {
                 .filter(([, v]) => v)
                 .map(([k]) => k);
 
-            const res = await apiFetch("/api/oauth/authorize", {
+            const res = await fetchJson<{ redirectTo: string }>("/api/oauth/authorize", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
@@ -86,7 +90,6 @@ function AuthorizeInner() {
         }
     };
 
-
     return (
         <div className="mx-auto flex min-h-screen max-w-md items-center justify-center px-4">
             <Card className="w-full">
@@ -97,7 +100,7 @@ function AuthorizeInner() {
                 </CardHeader>
 
                 <CardBody className="space-y-4">
-                    {error && <Alert variant="danger">{error}</Alert>}
+                    {requestError && <Alert variant="danger">{requestError}</Alert>}
 
                     {!error && !client && <Text variant="body">Loading request details…</Text>}
 
@@ -152,7 +155,7 @@ function AuthorizeInner() {
 
 export default function OAuthAuthorizePage() {
     return (
-        <Suspense fallback={<SpinnerFullPage label="Loading…" />}>
+        <Suspense fallback={<PageSkeleton />}>
             <AuthorizeInner />
         </Suspense>
     );

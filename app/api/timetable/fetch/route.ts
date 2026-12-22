@@ -3,7 +3,12 @@ import { db } from "@/lib/firebaseAdmin";
 import { parseICalData } from "@/lib/ical";
 import { FetchTimetableDay, ObtainAuthCredentials } from "@/lib/edumateClient";
 
-import { getWeekDates, isValidISODate, standardiseDay } from "@/lib/timetableNormaliser";
+import {
+    getWeekDates,
+    isValidISODate,
+    isoDateInTimezone,
+    standardiseDay,
+} from "@/lib/timetableNormaliser";
 import {
     getTimetableConfig,
     saveTimetableConfig,
@@ -40,13 +45,12 @@ function resolveMode(params: URLSearchParams) {
     return { mode: "today" as const, value: "today" };
 }
 
-function isCacheValid(entry?: any) {
-    const valid = entry && entry.expiry && Date.now() < entry.expiry;
-    return valid;
+function isCacheValid(entry?: { expiry?: unknown } | null) {
+    return typeof entry?.expiry === "number" && Date.now() < entry.expiry;
 }
 
 function resolveDate(value: string) {
-    const resolved = value === "today" ? new Date().toISOString().split("T")[0] : value;
+    const resolved = value === "today" ? isoDateInTimezone() : value;
     return resolved;
 }
 
@@ -75,6 +79,22 @@ export async function GET(req: NextRequest) {
 
         if (timetableFetchData.type === "ical") {
             const { url: icalUrl, username, password } = timetableFetchData;
+            const weekCache = new Map<string, Awaited<ReturnType<typeof getTimetableDay>>>();
+
+            if (mode === "week") {
+                const cachedEntries = await Promise.all(
+                    getWeekDates(value).map(
+                        async (date) => [date, await getTimetableDay(userId, date)] as const,
+                    ),
+                );
+                for (const [date, cached] of cachedEntries) weekCache.set(date, cached);
+                if (cachedEntries.every(([, cached]) => isCacheValid(cached))) {
+                    return NextResponse.json({
+                        timetable: Object.fromEntries(cachedEntries),
+                        cached: true,
+                    });
+                }
+            }
 
             if (mode === "day") {
                 const date = resolveDate(value);
@@ -131,26 +151,22 @@ export async function GET(req: NextRequest) {
 
             if (mode === "week") {
                 const days = getWeekDates(value);
+                const results = Object.fromEntries(
+                    await Promise.all(
+                        days.map(async (date) => {
+                            const cached = weekCache.get(date);
+                            if (isCacheValid(cached)) return [date, cached];
 
-                const results: Record<string, any> = {};
-
-                for (const date of days) {
-                    const cached = await getTimetableDay(userId, date);
-
-                    if (isCacheValid(cached)) {
-                        results[date] = cached;
-                        continue;
-                    }
-
-                    const timetable = await standardiseDay({
-                        provider: "ical",
-                        parsedICalEvents: parsedEvents,
-                        date,
-                    });
-
-                    await saveTimetableDay(userId, date, timetable, CACHE_DURATION_MS);
-                    results[date] = timetable;
-                }
+                            const timetable = await standardiseDay({
+                                provider: "ical",
+                                parsedICalEvents: parsedEvents,
+                                date,
+                            });
+                            await saveTimetableDay(userId, date, timetable, CACHE_DURATION_MS);
+                            return [date, timetable];
+                        }),
+                    ),
+                );
 
                 const executionId = req.nextUrl.searchParams.get("taskId");
                 if (executionId) {
@@ -218,7 +234,7 @@ export async function GET(req: NextRequest) {
                     return NextResponse.json({ timetable: cached, cached: true });
                 }
 
-                const rawDay = await FetchTimetableDay(
+                let rawDay = await FetchTimetableDay(
                     cookies,
                     baseUrl,
                     mode === "today" ? "today" : date,
@@ -232,8 +248,16 @@ export async function GET(req: NextRequest) {
                             ...timetableFetchData,
                             currentCookies: cookies,
                         });
+                        rawDay = await FetchTimetableDay(
+                            cookies,
+                            baseUrl,
+                            mode === "today" ? "today" : date,
+                        );
+                        if (rawDay.error) {
+                            throw new Error(`Failed to fetch Edumate timetable (${rawDay.error})`);
+                        }
                     } else {
-                        throw new Error();
+                        throw new Error(`Failed to fetch Edumate timetable (${rawDay.error})`);
                     }
                 }
 
@@ -266,27 +290,42 @@ export async function GET(req: NextRequest) {
             }
 
             if (mode === "week") {
-                const results: Record<string, any> = {};
+                const weekDates = getWeekDates(value);
+                let activeCookies = cookies;
+                let refreshed = false;
 
-                for (const date of getWeekDates(value)) {
-                    const cached = await getTimetableDay(userId, date);
-
-                    if (isCacheValid(cached)) {
-                        results[date] = cached;
-                        continue;
+                const fetchDayWithRetry = async (date: string) => {
+                    let rawDay = await FetchTimetableDay(activeCookies, baseUrl, date);
+                    if (rawDay.error == 401 && !refreshed) {
+                        refreshed = true;
+                        activeCookies = await ObtainAuthCredentials(baseUrl, username, password);
+                        if (!activeCookies) throw new Error("Failed to authenticate with Edumate");
+                        rawDay = await FetchTimetableDay(activeCookies, baseUrl, date);
                     }
+                    if (rawDay.error) {
+                        throw new Error(`Failed to fetch Edumate timetable for ${date}`);
+                    }
+                    return rawDay;
+                };
 
-                    const rawDay = await FetchTimetableDay(cookies, baseUrl, date);
+                const results = Object.fromEntries(
+                    await Promise.all(
+                        weekDates.map(async (date) => {
+                            const cached = await getTimetableDay(userId, date);
+                            if (isCacheValid(cached)) return [date, cached];
 
-                    const timetable = await standardiseDay({
-                        provider: "edumate",
-                        rawDay,
-                        date,
-                    });
-
-                    await saveTimetableDay(userId, date, timetable, CACHE_DURATION_MS);
-                    results[date] = timetable;
-                }
+                            const rawDay = await fetchDayWithRetry(date);
+                            const timetable = await standardiseDay({
+                                provider: "edumate",
+                                rawDay,
+                                date,
+                            });
+                            await saveTimetableDay(userId, date, timetable, CACHE_DURATION_MS);
+                            return [date, timetable];
+                        }),
+                    ),
+                );
+                cookies = activeCookies;
 
                 await saveTimetableConfig(userId, {
                     ...timetableFetchData,

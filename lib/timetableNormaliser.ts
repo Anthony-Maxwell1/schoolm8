@@ -125,6 +125,17 @@ export function getWeekDates(startDate: string): string[] {
     return dates;
 }
 
+export function isoDateInTimezone(value = new Date(), timezone = "Australia/Sydney"): string {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: timezone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+    }).formatToParts(value);
+    const dateParts = new Map(parts.map((part) => [part.type, part.value]));
+    return `${dateParts.get("year")}-${dateParts.get("month")}-${dateParts.get("day")}`;
+}
+
 /* =========================================================
    EDUMATE NORMALISER
 ========================================================= */

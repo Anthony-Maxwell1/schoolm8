@@ -18,14 +18,15 @@ import {
     FormActions,
     FormSection,
     Modal,
+    PageSkeleton,
     Select,
     Skeleton,
-    Spinner,
     Text,
     Textarea,
     TextInput,
     Alert,
 } from "@/components/ui/components";
+import { readClientCache, writeClientCache } from "@/lib/client/cache";
 import Icon from "@/components/ui/icon";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -84,7 +85,17 @@ export default function NotesPage() {
         if (loading  || !user) return;
 
         const fetchData = async () => {
-            setFetching(true);
+            const cacheKey = `notes:list:${user.uid}`;
+            const cached = readClientCache<{ notes: Note[]; projects: [string, string][] }>(
+                cacheKey,
+            );
+            if (cached) {
+                setNotes(cached.notes);
+                setProjects(cached.projects);
+                setFetching(false);
+            } else {
+                setFetching(true);
+            }
             try {
                 const userRef = doc(db, "users", user.uid);
                 const docSnap = await getDoc(userRef);
@@ -92,25 +103,24 @@ export default function NotesPage() {
 
                 // notes
                 const rawNotes = data?.notes;
-                setNotes(
-                    rawNotes
-                        ? Object.entries(rawNotes).map(([id, n]: [string, any]) => ({
-                              id,
-                              ...n,
-                          }))
-                        : [],
-                );
+                const nextNotes = rawNotes
+                    ? Object.entries(rawNotes).map(([id, n]: [string, any]) => ({
+                          id,
+                          ...n,
+                      }))
+                    : [];
+                setNotes(nextNotes);
 
                 // projects
                 const rawProjects = data?.projects;
-                if (rawProjects) {
-                    setProjects(
-                        Object.entries(rawProjects).map(([key, value]: [string, any]) => [
-                            value.title,
-                            key,
-                        ]),
-                    );
-                }
+                const nextProjects: [string, string][] = rawProjects
+                    ? Object.entries(rawProjects).map(([key, value]: [string, any]) => [
+                          value.title,
+                          key,
+                      ])
+                    : [];
+                setProjects(nextProjects);
+                writeClientCache(cacheKey, { notes: nextNotes, projects: nextProjects });
             } catch (err) {
                 console.error("Failed to fetch notes:", err);
             } finally {
@@ -135,14 +145,7 @@ export default function NotesPage() {
 
     // ── Guards ────────────────────────────────────────────────────────────
     if (loading) {
-        return (
-            <div className="flex min-h-screen items-center justify-center bg-[var(--color-surface)]">
-                <div className="flex flex-col items-center gap-4">
-                    <Spinner size="lg" />
-                    <Text variant="bodySm">Loading…</Text>
-                </div>
-            </div>
-        );
+        return <PageSkeleton />;
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────

@@ -8,7 +8,7 @@ import {
     Button,
     Card,
     Checkbox,
-    Spinner,
+    PageSkeleton,
     Textarea,
     TextInput,
 } from "@/components/ui/components";
@@ -166,9 +166,7 @@ export default function ProfilesPage() {
                 </p>
             )}
             {loading || (token && pending) ? (
-                <div role="status" className="flex items-center gap-2 py-12">
-                    <Spinner size="sm" /> Loading profiles…
-                </div>
+                <PageSkeleton />
             ) : !token ? (
                 <Card className="p-6">Sign in to manage your profiles.</Card>
             ) : (

@@ -1,6 +1,10 @@
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "@/context/authContext";
 import { useCss } from "@/lib/css";
+import { isoDate } from "@/lib/client/date";
+import { fetchTimetableDay } from "@/lib/client/timetable";
+import { isoDateInTimezone, type StandardTimetable } from "@/lib/timetableNormaliser";
+import { Skeleton } from "@/components/ui/components";
 
 type TimetableEvent = {
     id?: string;
@@ -14,68 +18,83 @@ type TimetableDay = {
     events: TimetableEvent[];
 };
 
-type TimetableResponse = {
-    timetable: TimetableDay | TimetableDay[];
-};
+const PREVIEW_TIMETABLE: TimetableDay[] = [
+    {
+        date: "2026-12-08",
+        events: [
+            { id: "p1", title: "Mathematics Ext", room: "Room B12", start: "09:00" },
+            { id: "p2", title: "Physics", room: "Lab S04", start: "10:15" },
+            { id: "p3", title: "English Adv", room: "Room A08", start: "11:45" },
+        ],
+    },
+];
 
-const timetableCache = new Map<string, TimetableDay>();
-async function fetchDayCached(day: string, token: string): Promise<TimetableDay | null> {
-    if (timetableCache.has(day)) {
-        return timetableCache.get(day)!;
-    }
-
-    const res = await fetch(`/api/timetable/fetch?day=${day}`, {
-        headers: { Authorization: `Bearer ${token}` },
-    });
-
-    if (!res.ok) return null;
-
-    const json: TimetableResponse = await res.json();
-    const days = Array.isArray(json.timetable) ? json.timetable : [json.timetable];
-
-    if (!days.length) return null;
-
-    timetableCache.set(days[0].date, days[0]);
-
-    return days[0];
+function fromStandardTimetable(day: StandardTimetable | null): TimetableDay | null {
+    if (!day) return null;
+    return {
+        date: day.date,
+        events: day.events.map((event) => ({
+            id: event.id,
+            title: event.title,
+            room: event.extra?.room,
+            start: new Date(event.start).toLocaleTimeString([], {
+                hour: "2-digit",
+                minute: "2-digit",
+                hour12: false,
+            }),
+        })),
+    };
 }
 
-export function TimetableList() {
-    const [timetable, setTimetable] = useState<TimetableDay[]>([]);
+export function TimetableList({ previewMode = false }: { previewMode?: boolean } = {}) {
+    const [timetable, setTimetable] = useState<TimetableDay[]>(
+        previewMode ? PREVIEW_TIMETABLE : [],
+    );
+    const [fetching, setFetching] = useState(!previewMode);
     const { token, loading } = useAuth();
     const { css } = useCss();
     const style = css.components.tiles.Timetable.TimetableList;
 
     useEffect(() => {
+        if (previewMode) {
+            setTimetable(PREVIEW_TIMETABLE);
+            setFetching(false);
+            return;
+        }
         if (loading || !token) return;
 
         let cancelled = false;
+        setFetching(true);
 
-        async function fetchTimetable() {
-            try {
-                const today = new Date().toISOString().split("T")[0];
-                const day = await fetchDayCached(today, token!);
-
+        fetchTimetableDay(isoDateInTimezone(), token)
+            .then((day) => {
                 if (!cancelled) {
-                    setTimetable(day ? [day] : []);
+                    const mapped = fromStandardTimetable(day);
+                    setTimetable(mapped ? [mapped] : []);
                 }
-            } catch {
+            })
+            .catch(() => {
                 if (!cancelled) setTimetable([]);
-            }
-        }
-
-        fetchTimetable();
+            })
+            .finally(() => {
+                if (!cancelled) setFetching(false);
+            });
 
         return () => {
             cancelled = true;
         };
-    }, [loading, token]);
+    }, [loading, token, previewMode]);
 
     return (
         <div className={style.main["ROOT-STYLE"]}>
             <h2 className={style.main.title["ROOT-STYLE"]}>{style.main.title.CONTENT}</h2>
 
-            {timetable.length === 0 ? (
+            {fetching ? (
+                <div className="space-y-2">
+                    <Skeleton variant="block" height={48} className="rounded-lg" />
+                    <Skeleton variant="block" height={48} className="rounded-lg" />
+                </div>
+            ) : timetable.length === 0 ? (
                 <p className={style.main.noclasses["ROOT-STYLE"]}>{style.main.noclasses.CONTENT}</p>
             ) : (
                 <div className={style.main.inner["ROOT-STYLE"]}>
@@ -175,20 +194,24 @@ export function TimetableGrid() {
         setLoadingMore(true);
 
         const startIndex = timetable.length;
-        for (let i = 0; i < amount; i++) {
-            try {
-                const dayStr = addDays(new Date(), startIndex + i)
-                    .toISOString()
-                    .split("T")[0];
-                const data = await fetchDayCached(dayStr, token);
-                if (data) {
-                    setTimetable((prev) =>
-                        prev.some((d) => d.date === data.date) ? prev : [...prev, data],
-                    );
-                }
-            } catch {
-                setHasMore(false);
+        const dates = Array.from({ length: amount }, (_, i) =>
+            isoDate(addDays(new Date(), startIndex + i)),
+        );
+        try {
+            const results = await Promise.all(
+                dates.map((dayStr) => fetchTimetableDay(dayStr, token).catch(() => null)),
+            );
+            const mapped = results
+                .map((d) => fromStandardTimetable(d))
+                .filter((d): d is TimetableDay => Boolean(d));
+            if (mapped.length) {
+                setTimetable((prev) => {
+                    const existing = new Set(prev.map((d) => d.date));
+                    return [...prev, ...mapped.filter((d) => !existing.has(d.date))];
+                });
             }
+        } catch {
+            setHasMore(false);
         }
 
         setLoadingMore(false);

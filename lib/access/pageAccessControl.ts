@@ -6,5 +6,7 @@ export function normalizePageKey(pathname: string): string {
 }
 
 export const pageAccessControl = async (uid: string, page: string) => {
-    return checkAccessList("PageAC", uid, page);
+    // Page authorization changes immediately after sign-in, verification, or
+    // an administrator changing the allow-list. Never reuse a stale decision.
+    return checkAccessList("PageAC", uid, page, { cacheTtl: 0 });
 };

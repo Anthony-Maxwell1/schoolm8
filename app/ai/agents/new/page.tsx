@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useAuth } from "@/context/authContext";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { PageSkeleton } from "@/components/ui/components";
 
 type Item = { id: string; name: string };
 
@@ -52,7 +53,7 @@ export default function NewAgentPage() {
             setSaving(false);
         }
     };
-    if (loading) return <main className="p-6 text-sm">Loading...</main>;
+    if (loading) return <PageSkeleton variant="editor" />;
     if (!token) return <main className="p-6 text-sm">Sign in to create an agent.</main>;
     return (
         <main className="mx-auto max-w-2xl px-6 py-8 text-sm">

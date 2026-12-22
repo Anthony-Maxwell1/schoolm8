@@ -3,11 +3,13 @@
 import { useLayout } from "@/context/layoutContext";
 import { TileRegistry, PanelRegistry } from "@/lib/tiles";
 import { RegistryNode } from "@/lib/tiles";
+import type { Page } from "@/lib/layoutTypes";
 import { useState, useRef, useEffect } from "react";
 import { CircleX, Ellipsis } from "lucide-react";
 import { useTheme } from "@/context/themeContext";
 import { useAuth } from "@/context/authContext";
 import { useCss } from "@/lib/css";
+import { PageSkeleton } from "@/components/ui/components";
 
 const findRegistry = (id: string, nodes: RegistryNode[]): RegistryNode | null => {
     for (const n of nodes) {
@@ -20,10 +22,19 @@ const findRegistry = (id: string, nodes: RegistryNode[]): RegistryNode | null =>
     return null;
 };
 
-export const Dashboard = ({ editable = false }: { editable?: boolean }) => {
-    const { user, loading } = useAuth();
+export const Dashboard = ({
+    editable = false,
+    previewPage,
+}: {
+    editable?: boolean;
+    previewPage?: Page;
+}) => {
+    const { loading } = useAuth();
 
-    const { currentPage, gridSize, removeTile, updateTile, saveState, removePanel } = useLayout();
+    const { currentPage: layoutPage, gridSize, removeTile, updateTile, saveState, removePanel } =
+        useLayout();
+    const currentPage = previewPage ?? layoutPage;
+    const isPreview = Boolean(previewPage);
 
     const { classes, topBar, extraHtml } = useTheme();
     const { css } = useCss();
@@ -154,7 +165,7 @@ export const Dashboard = ({ editable = false }: { editable?: boolean }) => {
     };
 
     if (!currentPage) return <div className="p-4">No page selected</div>;
-    if (loading) return;
+    if (!isPreview && loading) return <PageSkeleton />;
 
     const panelOffsets = {
         left: 0,
@@ -373,8 +384,16 @@ export const Dashboard = ({ editable = false }: { editable?: boolean }) => {
                                 <div dangerouslySetInnerHTML={{ __html: TopBarReplaced }} />
                             )}
                             {extraHtml && <div dangerouslySetInnerHTML={{ __html: extraHtml }} />}
-                            <div className={classes?.Tile || "border bg-white shadow"}>
-                                <TileComponent {...tile.props} />
+                            <div
+                                className={
+                                    classes?.Tile ||
+                                    "h-full w-full rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-raised)] p-4 shadow-sm"
+                                }
+                            >
+                                <TileComponent
+                                    {...tile.props}
+                                    {...(isPreview ? { previewMode: true } : {})}
+                                />
                                 {editable && (
                                     <div
                                         className="absolute bottom-2 left-2 z-30"

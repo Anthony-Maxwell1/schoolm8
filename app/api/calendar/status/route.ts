@@ -3,16 +3,15 @@
  */
 
 import { NextResponse } from "next/server";
-import { authenticate, isAuthError } from "@/lib/ai/auth";
+import { getUid } from "@/lib/access/auth";
 import { getCalendarStatus } from "@/lib/googleCalendar";
 
 export const runtime = "nodejs";
 
 export async function GET(req: Request) {
-    const authResult = await authenticate(req);
-    if (isAuthError(authResult)) return authResult.error;
+    const userId = getUid(req);
     try {
-        return NextResponse.json(await getCalendarStatus(authResult.uid));
+        return NextResponse.json(await getCalendarStatus(userId));
     } catch (err) {
         return NextResponse.json(
             { connected: false, error: err instanceof Error ? err.message : "error" },

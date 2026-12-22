@@ -52,6 +52,16 @@ export default function SignInPage() {
     const createFirestoreDoc = async (user: any) => {
         const token = await user.getIdToken();
 
+        await fetch("/api/auth/session", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ idToken: token }),
+        }).then(async (res) => {
+            if (!res.ok) {
+                throw new Error("Unable to establish the authenticated session.");
+            }
+        });
+
         return fetch("/api/auth/init", {
             method: "POST",
             headers: {
